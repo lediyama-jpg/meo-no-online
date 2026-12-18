@@ -1,0 +1,18 @@
+# Dependencies & Build Output
+node_modules/
+dist/
+
+# Environment Secrets
+.env
+.env.local
+.env.*.local
+
+# OS & Logs
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
+
+# Raw unoptimized PNG source archive (~140 MB).
+# Production optimized WebP cards & avatars live inside public/cards/ and public/avatars/ (tracked).
+card-f/
