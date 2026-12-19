@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { getTrailingComboCount } from '../../components/DiscardSpread';
+import {
+  getDiscardCardTransform,
+  getTrailingComboCount,
+} from '../../components/DiscardSpread';
 import { computeDealingSchedule } from '../anchorRegistry';
 
 describe('computeDealingSchedule', () => {
@@ -44,5 +47,38 @@ describe('getTrailingComboCount', () => {
         { id: '2', type: 'skip' },
       ])
     ).toBe(0);
+  });
+});
+
+describe('getDiscardCardTransform', () => {
+  it('returns deterministic messy stack bounds (-20..20px X, -15..15px Y, -25..25deg)', () => {
+    const first = getDiscardCardTransform('card_42');
+    const again = getDiscardCardTransform('card_42');
+    expect(first).toEqual(again);
+
+    for (let i = 1; i <= 50; i++) {
+      const tf = getDiscardCardTransform(`card_${i}`);
+      expect(tf.offsetX).toBeGreaterThanOrEqual(-20);
+      expect(tf.offsetX).toBeLessThanOrEqual(20);
+      expect(tf.offsetY).toBeGreaterThanOrEqual(-15);
+      expect(tf.offsetY).toBeLessThanOrEqual(15);
+      expect(tf.rotateDeg).toBeGreaterThanOrEqual(-25);
+      expect(tf.rotateDeg).toBeLessThanOrEqual(25);
+    }
+  });
+
+  it('fans Combo 2x and Combo 3x cards side-by-side around the center', () => {
+    const left2 = getDiscardCardTransform('cat_a', 0, 2);
+    const right2 = getDiscardCardTransform('cat_b', 1, 2);
+    expect(left2.offsetX).toBeLessThan(-20);
+    expect(right2.offsetX).toBeGreaterThan(20);
+    expect(left2.rotateDeg).toBeLessThan(-5);
+    expect(right2.rotateDeg).toBeGreaterThan(5);
+
+    const left3 = getDiscardCardTransform('cat_1', 0, 3);
+    const mid3 = getDiscardCardTransform('cat_2', 1, 3);
+    const right3 = getDiscardCardTransform('cat_3', 2, 3);
+    expect(left3.offsetX).toBeLessThan(mid3.offsetX);
+    expect(mid3.offsetX).toBeLessThan(right3.offsetX);
   });
 });

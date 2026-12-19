@@ -701,16 +701,16 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             </div>
           </div>
 
-          {/* Exact Center of Table: Horizontal Discard Spread (BÀI ĐÁNH) Inside Golden Arrows */}
-          <div className="absolute left-1/2 top-[47%] -translate-x-1/2 -translate-y-1/2 z-[12] flex flex-col items-center select-none max-w-[66%] sm:max-w-[54%]">
+          {/* Exact Center of Table: Natural Messy Discard Pile (BÀI ĐÁNH) Inside Golden Arrows */}
+          <div className="absolute left-1/2 top-[46%] -translate-x-1/2 -translate-y-1/2 z-[12] flex flex-col items-center select-none pointer-events-none">
             {view.topDiscard && (
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute -inset-6 rounded-full bg-radial from-[#FFE066]/40 via-[#F97316]/18 to-transparent blur-md"
+                className="pointer-events-none absolute -inset-4 rounded-full bg-radial from-[#FFE066]/38 via-[#F97316]/16 to-transparent blur-md"
               />
             )}
 
-            <div data-anim-anchor="discard-pile" className="relative z-10">
+            <div data-anim-anchor="discard-pile" className="relative z-10 pointer-events-auto">
               <DiscardSpread
                 recentCards={
                   view.recentDiscardCards.length > 0
@@ -719,13 +719,13 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                       ? [view.topDiscard]
                       : []
                 }
-                totalCount={view.discardCount}
-                latestAngleDeg={anim.discardAngleDeg}
               />
             </div>
 
-            <span className="mt-1.5 font-display font-extrabold uppercase tracking-wider text-xs sm:text-sm text-[#FFF3B0] drop-shadow-[0_2px_3px_rgba(0,0,0,0.9)] relative z-10 whitespace-nowrap">
-              BÀI ĐÁNH{view.discardCount > 5 ? ` • ${view.discardCount} lá` : ''}
+            <span className="mt-1 sm:mt-2 px-2.5 py-0.5 rounded-full bg-[#1C0A0A]/80 border border-[#FFB732]/40 font-display font-extrabold uppercase tracking-wider text-[11px] sm:text-sm text-[#FFF3B0] drop-shadow-[0_2px_3px_rgba(0,0,0,0.9)] relative z-20 whitespace-nowrap">
+              {view.discardCount > 0
+                ? `BÀI ĐÁNH • ${view.discardCount} LÁ`
+                : 'BÀI ĐÁNH'}
             </span>
           </div>
         </RoundtableBackground>
