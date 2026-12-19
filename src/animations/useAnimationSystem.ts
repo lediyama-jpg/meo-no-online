@@ -701,7 +701,7 @@ export function useAnimationSystem(
               id: nextId('alter'),
               kind: 'alter_now',
               label: '⚡ ALTER NOW!',
-              sublabel: 'CẮT NGANG LƯỢT!',
+              sublabel: 'SẮP XẾP TƯƠNG LAI!',
               durationMs: reducedMotion ? 220 : 650,
             },
             80

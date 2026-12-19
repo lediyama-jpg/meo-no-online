@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownUp,
@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { AnimationSnapshot } from '../animations';
+import { getVisibleAnchorRect } from '../animations/anchorRegistry';
 import {
   CARD_CATALOG,
   CardInstance,
@@ -19,7 +20,23 @@ import {
   PlayerView,
   validatePlayCards,
 } from '../engine';
+import { CardInspectOverlay, InspectAction, InspectOrigin } from './CardInspectOverlay';
 import { CardView } from './CardView';
+
+type TargetMode = false | 'favor' | 'combo2' | 'combo3';
+
+interface PlayInfo {
+  canPlay: boolean;
+  needsTarget: TargetMode;
+  label: string;
+  hint: string | null;
+}
+
+interface InspectState {
+  cardId: string;
+  origin: InspectOrigin | null;
+  closing: boolean;
+}
 
 interface PlayerHandProps {
   view: PlayerView;
@@ -50,6 +67,8 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
   onDrawCard,
 }) => {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const selectedIdsRef = useRef<string[]>(selectedIds);
+  selectedIdsRef.current = selectedIds;
   const [sortByType, setSortByType] = useState(true);
   const fanBoxRef = useRef<HTMLDivElement | null>(null);
   const [fanBoxWidth, setFanBoxWidth] = useState<number>(640);
@@ -83,13 +102,17 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
     view.canViewerNope &&
     !view.hasViewerPassedNope;
 
-  const isAlterNowInlineActive =
-    view.phase === 'playing' &&
-    !view.canViewerPlay &&
-    view.canViewerAlterNow;
-
   const isBeingStolenFrom =
     res?.type === 'combo2_steal' && res.targetId === view.viewerId;
+
+  // ---- Inspect (enlarge) overlay state ----
+  const [inspect, setInspect] = useState<InspectState | null>(null);
+  const inspectRef = useRef<InspectState | null>(null);
+  inspectRef.current = inspect;
+  const afterCloseRef = useRef<(() => void) | null>(null);
+  const fanAngleByIdRef = useRef<Record<string, number>>({});
+  const [ghostIds, setGhostIds] = useState<string[]>([]);
+  const cardWRef = useRef<number>(90);
 
   // Never leave stale selection across phases, turns, Nope chains, or targeting changes
   useEffect(() => {
@@ -140,123 +163,160 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
   const isCardEligibleForInlineMode = (card: CardInstance): boolean => {
     if (inlineGiveMode) return true;
     if (isNopeInlineActive) return card.type === 'nope';
-    if (isAlterNowInlineActive) return card.type === 'alter_the_future_now';
     if (isTargetingActive) return false;
     return true;
+  };
+
+  const measureSlotOrigin = (cardId: string): InspectOrigin | null => {
+    if (typeof document === 'undefined') return null;
+    const el = document.querySelector(`[data-hand-slot="${cardId}"]`);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+    const isSel = selectedIdsRef.current.includes(cardId);
+    return {
+      cx: r.left + r.width / 2,
+      cy: r.top + r.height / 2,
+      width: isSel ? Math.round(cardWRef.current * 1.14) : cardWRef.current,
+      rotateDeg: isSel ? 0 : fanAngleByIdRef.current[cardId] ?? 0,
+    };
+  };
+
+  const openInspect = (card: CardInstance) => {
+    const rect = getVisibleAnchorRect(`hand-card:${card.id}`);
+    const isSel = selectedIdsRef.current.includes(card.id);
+    const origin: InspectOrigin | null = rect
+      ? {
+          cx: rect.cx,
+          cy: rect.cy,
+          width: isSel ? Math.round(cardWRef.current * 1.14) : cardWRef.current,
+          rotateDeg: isSel ? 0 : fanAngleByIdRef.current[card.id] ?? 0,
+        }
+      : null;
+    afterCloseRef.current = null;
+    setInspect({ cardId: card.id, origin, closing: false });
+  };
+
+  const closeInspect = useCallback((after?: () => void) => {
+    const curr = inspectRef.current;
+    if (!curr) {
+      after?.();
+      return;
+    }
+    if (curr.closing) return;
+    afterCloseRef.current = after ?? null;
+    setInspect({
+      ...curr,
+      origin: measureSlotOrigin(curr.cardId) ?? curr.origin,
+      closing: true,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleInspectClosed = useCallback(() => {
+    setInspect(null);
+    const after = afterCloseRef.current;
+    afterCloseRef.current = null;
+    after?.();
+  }, []);
+
+  const hideBriefly = (ids: string[]) => {
+    setGhostIds((prev) => [...prev, ...ids]);
+    window.setTimeout(() => {
+      setGhostIds((prev) => prev.filter((id) => !ids.includes(id)));
+    }, 1600);
   };
 
   const toggleSelect = (card: CardInstance) => {
     if (anim.isDealing || anim.flyingCardIds.has(card.id)) return;
     if (!isCardEligibleForInlineMode(card)) return;
 
-    // Single-select modes: Favor, Potluck, Nope interrupt, Alter NOW
-    if (inlineGiveMode || isNopeInlineActive || isAlterNowInlineActive) {
+    // Single-select inline modes: Favor, Potluck, Nope interrupt
+    if (inlineGiveMode || isNopeInlineActive) {
       setSelectedIds((prev) => (prev[0] === card.id ? [] : [card.id]));
       return;
     }
 
-    setSelectedIds((prev) => {
-      const cleaned = prev.filter((id) =>
-        human?.hand.some((c) => c.id === id)
-      );
-      if (cleaned.includes(card.id)) {
-        return cleaned.filter((id) => id !== card.id);
+    // 1st click selects the card; 2nd click on the same selected card zooms to inspect.
+    // Matching cat cards still stack into Combo 2x/3x when tapped sequentially.
+    const cleaned = selectedIdsRef.current.filter((id) =>
+      human?.hand.some((c) => c.id === id)
+    );
+    if (cleaned.length === 1 && cleaned[0] === card.id) {
+      openInspect(card);
+      return;
+    }
+    if (cleaned.includes(card.id)) {
+      const next = cleaned.filter((id) => id !== card.id);
+      selectedIdsRef.current = next;
+      setSelectedIds(next);
+      return;
+    }
+    if (cleaned.length > 0) {
+      const firstCard = human?.hand.find((c) => c.id === cleaned[0]);
+      if (
+        firstCard &&
+        isCatCard(firstCard.type) &&
+        firstCard.type === card.type &&
+        cleaned.length < 3
+      ) {
+        const next = [...cleaned, card.id];
+        selectedIdsRef.current = next;
+        setSelectedIds(next);
+        return;
       }
+    }
 
-      if (cleaned.length > 0) {
-        const firstCard = human?.hand.find((c) => c.id === cleaned[0]);
-        if (
-          firstCard &&
-          isCatCard(firstCard.type) &&
-          firstCard.type === card.type &&
-          cleaned.length < 3
-        ) {
-          return [...cleaned, card.id];
-        }
-        return [card.id];
-      }
-      return [card.id];
-    });
+    const next = [card.id];
+    selectedIdsRef.current = next;
+    setSelectedIds(next);
   };
 
-  const playActionInfo = useMemo(() => {
-    if (inlineGiveMode || isTargetingActive) {
-      return {
-        canPlay: false,
-        needsTarget: false as false | 'favor' | 'combo2' | 'combo3',
-        label: 'ĐÁNH BÀI',
-        hint: null as string | null,
-      };
+  const evaluatePlay = (cards: CardInstance[]): PlayInfo => {
+    if (cards.length === 0) {
+      return { canPlay: false, needsTarget: false, label: 'ĐÁNH BÀI', hint: null };
     }
-
-    if (isNopeInlineActive) {
-      const nopeCard = selectedCards.find((c) => c.type === 'nope');
-      const isCancelled = (view.pendingAction?.nopeCount ?? 0) % 2 === 1;
-      return {
-        canPlay: Boolean(nopeCard),
-        needsTarget: false as false | 'favor' | 'combo2' | 'combo3',
-        label: isCancelled ? 'ĐÁNH YUP!' : 'ĐÁNH NOPE!',
-        hint: nopeCard
-          ? 'Bấm nút xác nhận để phản đòn ngay!'
-          : 'Chọn lá KHÔNG! (Nope) đang phát sáng trên tay.',
-      };
-    }
-
-    if (selectedCards.length === 0) {
-      return {
-        canPlay: false,
-        needsTarget: false as false | 'favor' | 'combo2' | 'combo3',
-        label: 'ĐÁNH BÀI',
-        hint: null as string | null,
-      };
-    }
-
-    const first = selectedCards[0];
+    const first = cards[0];
     const meta = CARD_CATALOG[first.type];
+    const hasTargets = view.players.some(
+      (p) => p.id !== view.viewerId && p.isAlive && p.cardCount > 0
+    );
+    const notTurnReason =
+      view.phase !== 'playing'
+        ? 'Đang chờ xử lý hành động khác trên bàn...'
+        : 'Chưa tới lượt của bạn!';
 
-    if (
-      selectedCards.length === 1 &&
-      first.type === 'alter_the_future_now' &&
-      view.phase === 'playing'
-    ) {
+    if (cards.length === 1 && first.type === 'favor') {
+      const canPlay = view.canViewerPlay && hasTargets;
       return {
-        canPlay: true,
-        needsTarget: false as false | 'favor' | 'combo2' | 'combo3',
-        label: 'ĐÁNH NGAY',
-        hint: meta.descriptionVi,
-      };
-    }
-
-    if (selectedCards.length === 1 && first.type === 'favor') {
-      const hasTargets = view.players.some(
-        (p) => p.id !== view.viewerId && p.isAlive && p.cardCount > 0
-      );
-      return {
-        canPlay: view.canViewerPlay && hasTargets,
-        needsTarget: 'favor' as false | 'favor' | 'combo2' | 'combo3',
+        canPlay,
+        needsTarget: 'favor',
         label: hasTargets ? 'ĐÁNH BÀI' : 'HẾT MỤC TIÊU',
-        hint: meta.descriptionVi,
+        hint: canPlay
+          ? meta.descriptionVi
+          : !view.canViewerPlay
+            ? notTurnReason
+            : 'Không có đối thủ nào còn bài để Xin Bài!',
       };
     }
 
     if (
-      (selectedCards.length === 2 || selectedCards.length === 3) &&
+      (cards.length === 2 || cards.length === 3) &&
       isCatCard(first.type) &&
-      selectedCards.every((c) => c.type === first.type)
+      cards.every((c) => c.type === first.type)
     ) {
-      const hasTargets = view.players.some(
-        (p) => p.id !== view.viewerId && p.isAlive && p.cardCount > 0
-      );
-      const mode: 'combo2' | 'combo3' =
-        selectedCards.length === 2 ? 'combo2' : 'combo3';
+      const canPlay = view.canViewerPlay && hasTargets;
       return {
-        canPlay: view.canViewerPlay && hasTargets,
-        needsTarget: mode as false | 'favor' | 'combo2' | 'combo3',
-        label: hasTargets ? `COMBO ${selectedCards.length}x` : 'HẾT MỤC TIÊU',
-        hint:
-          selectedCards.length === 2
+        canPlay,
+        needsTarget: cards.length === 2 ? 'combo2' : 'combo3',
+        label: hasTargets ? `COMBO ${cards.length}x` : 'HẾT MỤC TIÊU',
+        hint: canPlay
+          ? cards.length === 2
             ? 'Cướp 1 lá úp theo vị trí từ tay đối thủ!'
-            : 'Chỉ mũi tên vào đối thủ rồi gọi tên lá bài muốn đòi!',
+            : 'Chỉ mũi tên vào đối thủ rồi gọi tên lá bài muốn đòi!'
+          : !view.canViewerPlay
+            ? notTurnReason
+            : 'Không có đối thủ nào còn bài để cướp!',
       };
     }
 
@@ -284,15 +344,40 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
         eventSeq: 0,
       },
       view.viewerId,
-      selectedCards.map((c) => c.id)
+      cards.map((c) => c.id)
     );
 
+    const canPlay = check.valid && view.canViewerPlay;
     return {
-      canPlay: check.valid,
-      needsTarget: false as false | 'favor' | 'combo2' | 'combo3',
+      canPlay,
+      needsTarget: false,
       label: 'ĐÁNH BÀI',
-      hint: check.valid ? meta.descriptionVi : check.reason ?? meta.descriptionVi,
+      hint: canPlay
+        ? meta.descriptionVi
+        : check.reason ?? (view.canViewerPlay ? meta.descriptionVi : notTurnReason),
     };
+  };
+
+  const playActionInfo = useMemo((): PlayInfo => {
+    if (inlineGiveMode || isTargetingActive) {
+      return { canPlay: false, needsTarget: false, label: 'ĐÁNH BÀI', hint: null };
+    }
+
+    if (isNopeInlineActive) {
+      const nopeCard = selectedCards.find((c) => c.type === 'nope');
+      const isCancelled = (view.pendingAction?.nopeCount ?? 0) % 2 === 1;
+      return {
+        canPlay: Boolean(nopeCard),
+        needsTarget: false,
+        label: isCancelled ? 'ĐÁNH YUP!' : 'ĐÁNH NOPE!',
+        hint: nopeCard
+          ? 'Bấm nút xác nhận để phản đòn ngay!'
+          : 'Chọn lá KHÔNG! (Nope) đang phát sáng trên tay.',
+      };
+    }
+
+    return evaluatePlay(selectedCards);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     selectedCards,
     view,
@@ -320,12 +405,42 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
     setSelectedIds([]);
   };
 
+  // Auto-dismiss the inspect layer whenever the table context changes underneath it
+  useEffect(() => {
+    const curr = inspectRef.current;
+    if (!curr || curr.closing) return;
+    const stillInHand = human?.hand.some((c) => c.id === curr.cardId);
+    if (!stillInHand || !human?.isAlive) {
+      afterCloseRef.current = null;
+      setInspect(null);
+      return;
+    }
+    if (inlineGiveMode || isNopeInlineActive || isTargetingActive || anim.isDealing) {
+      closeInspect();
+    }
+  }, [
+    human,
+    inlineGiveMode,
+    isNopeInlineActive,
+    isTargetingActive,
+    anim.isDealing,
+    closeInspect,
+  ]);
+
+  const prevPhaseRef = useRef(view.phase);
+  useEffect(() => {
+    if (prevPhaseRef.current === view.phase) return;
+    prevPhaseRef.current = view.phase;
+    if (view.phase !== 'playing') closeInspect();
+  }, [view.phase, closeInspect]);
+
   if (!human) return null;
 
   // Dynamic card dimensions + overlap so EVERY hand size fits without clipping or horizontal scroll
   const n = sortedHand.length;
   const cardW = Math.round(Math.max(60, Math.min(102, fanBoxWidth / 6.1)));
   const cardH = Math.round(cardW * 1.41);
+  cardWRef.current = cardW;
 
   let overlapMarginPx = 0;
   if (n > 1) {
@@ -359,8 +474,106 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
   const selectedGiveCard = inlineGiveMode ? selectedCards[0] : undefined;
   const isHighZ = inlineGiveMode !== null || isNopeInlineActive;
 
+  // ---- Inspect overlay actions ----
+  const inspectCard = inspect
+    ? human.hand.find((c) => c.id === inspect.cardId)
+    : undefined;
+  const inspectActions: InspectAction[] = [];
+  let inspectReason: string | null = null;
+  let inspectExtra: { label: string; onClick: () => void } | null = null;
+
+  if (inspectCard) {
+    const runPlay = (cards: CardInstance[], info: PlayInfo) => {
+      if (!info.canPlay || anim.isDealing) return;
+      const ids = cards.map((c) => c.id);
+      if (info.needsTarget) {
+        const mode = info.needsTarget;
+        closeInspect(() => onStartTargeting(mode, ids));
+        return;
+      }
+      onPlayCards(ids);
+      selectedIdsRef.current = [];
+      setSelectedIds([]);
+      hideBriefly(ids);
+      afterCloseRef.current = null;
+      setInspect(null);
+    };
+
+    if (isCatCard(inspectCard.type)) {
+      const copies = [
+        inspectCard,
+        ...human.hand.filter(
+          (c) => c.type === inspectCard.type && c.id !== inspectCard.id
+        ),
+      ];
+      if (copies.length >= 2) {
+        const pair = copies.slice(0, 2);
+        const info2 = evaluatePlay(pair);
+        inspectActions.push({
+          key: 'combo2',
+          label: 'Đánh Combo 2x',
+          tone: 'primary',
+          disabled: !info2.canPlay || anim.isDealing,
+          onClick: () => runPlay(pair, info2),
+        });
+        if (copies.length >= 3) {
+          const trio = copies.slice(0, 3);
+          const info3 = evaluatePlay(trio);
+          inspectActions.push({
+            key: 'combo3',
+            label: 'Combo 3x',
+            tone: 'secondary',
+            disabled: !info3.canPlay || anim.isDealing,
+            onClick: () => runPlay(trio, info3),
+          });
+        }
+        if (!info2.canPlay) inspectReason = info2.hint;
+        const keepId = inspectCard.id;
+        inspectExtra = {
+          label: 'Tự chọn từng lá Mèo trên tay để ghép Combo',
+          onClick: () => closeInspect(() => setSelectedIds([keepId])),
+        };
+      } else {
+        inspectActions.push({
+          key: 'play',
+          label: 'Đánh bài',
+          tone: 'primary',
+          disabled: true,
+          onClick: () => {},
+        });
+        inspectReason =
+          'Lá Mèo cần ghép đủ 2–3 lá giống nhau mới đánh được Combo.';
+      }
+    } else {
+      const info = evaluatePlay([inspectCard]);
+      inspectActions.push({
+        key: 'play',
+        label: 'Đánh bài',
+        tone: 'primary',
+        disabled: !info.canPlay || anim.isDealing,
+        onClick: () => runPlay([inspectCard], info),
+      });
+      if (!info.canPlay) inspectReason = info.hint;
+    }
+    if (anim.isDealing) inspectReason = 'Đang chia bài, vui lòng chờ giây lát...';
+  }
+
   return (
     <>
+      {/* Enlarged card inspect layer (rendered first so its anim anchor wins while open) */}
+      {inspect && inspectCard && (
+        <CardInspectOverlay
+          key={inspect.cardId}
+          card={inspectCard}
+          origin={inspect.origin}
+          closing={inspect.closing}
+          actions={inspectActions}
+          disabledReason={inspectReason}
+          extraLink={inspectExtra}
+          onRequestClose={() => closeInspect()}
+          onClosed={handleInspectClosed}
+        />
+      )}
       {/* Bottom-Center Foreground Fan + Curved Timer Banner
           Elevated cleanly above dim backdrop whenever inline selection is active */}
       <div
@@ -456,6 +669,20 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
                   </button>
                 )}
 
+              {!inlineGiveMode &&
+                !isNopeInlineActive &&
+                !isTargetingActive &&
+                selectedCards.length === 1 && (
+                  <button
+                    type="button"
+                    onClick={() => openInspect(selectedCards[0])}
+                    className="text-[#FFD166]/90 hover:text-[#FFF3B0] text-[10px] sm:text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer underline underline-offset-2"
+                    title="Hoặc nhấn lần 2 vào lá bài để phóng to"
+                  >
+                    Phóng to
+                  </button>
+                )}
+
               {selectedCards.length > 0 && !isTargetingActive && (
                 <button
                   type="button"
@@ -541,24 +768,28 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
                   const isSpecialGlow =
                     !isSelected &&
                     ((isNopeInlineActive && card.type === 'nope') ||
-                      (isAlterNowInlineActive &&
-                        card.type === 'alter_the_future_now') ||
                       (activeCatHighlightType !== null &&
                         card.type === activeCatHighlightType));
 
                   const t = n > 1 ? (idx / (n - 1)) * 2 - 1 : 0;
                   const fanAngle = t * maxFanDeg;
                   const arcY = t * t * maxArcDropPx;
+                  fanAngleByIdRef.current[card.id] = fanAngle;
+                  const isLiftedOut =
+                    inspect?.cardId === card.id || ghostIds.includes(card.id);
 
                   return (
                     <div
                       key={card.id}
                       data-anim-anchor={`hand-card:${card.id}`}
+                      data-hand-slot={card.id}
                       className={`hand-card-slot shrink-0 relative ${
                         isSelected ? 'hand-card-slot-selected' : ''
                       } ${isCardLocked ? 'hand-card-slot-disabled' : ''} ${
                         isHidden ? 'opacity-0 pointer-events-none' : ''
-                      } ${isRecentlyRevealed ? 'animate-flip-in' : ''} ${
+                      } ${isLiftedOut ? 'invisible pointer-events-none' : ''} ${
+                        isRecentlyRevealed ? 'animate-flip-in' : ''
+                      } ${
                         isDefuseHighlighted ? 'animate-defuse-highlight' : ''
                       }`}
                       style={{

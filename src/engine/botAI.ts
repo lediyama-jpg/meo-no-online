@@ -1,6 +1,5 @@
 import { CAT_CARD_TYPES } from './cardCatalog';
 import {
-  canPlayerAlterNow,
   canPlayerNope,
   getAlivePlayers,
   getNextAlivePlayerIndex,
@@ -337,29 +336,14 @@ export function decideBotNope(
 }
 
 /**
- * Occasional smart out-of-turn Alter the Future NOW interrupt by bots.
+ * Alter the Future can no longer be played out of turn, so bots never interrupt.
+ * Kept for API compatibility; always returns null.
  */
 export function decideBotAlterInterrupt(
-  state: GameState,
-  botId: string,
-  rng: () => number = Math.random
+  _state: GameState,
+  _botId: string,
+  _rng: () => number = Math.random
 ): GameAction | null {
-  if (!canPlayerAlterNow(state, botId)) return null;
-  const current = state.players[state.currentPlayerIndex];
-  if (!current || current.id === botId) return null;
-  if (state.drawPile.length > 7) return null;
-
-  const bot = state.players.find((p) => p.id === botId);
-  const alterCard = bot ? findCardByType(bot.hand, 'alter_the_future_now') : undefined;
-  if (!alterCard) return null;
-
-  if (rng() < 0.18) {
-    return {
-      type: 'PLAY_CARDS',
-      playerId: botId,
-      cardIds: [alterCard.id],
-    };
-  }
   return null;
 }
 

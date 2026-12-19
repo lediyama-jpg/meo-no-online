@@ -84,22 +84,7 @@ export function validatePlayCards(
   const currentPlayer = state.players[state.currentPlayerIndex];
   const isActorsTurn = currentPlayer?.id === playerId;
 
-  // Special out-of-turn allowance: Alter the Future NOW (single card)
-  if (
-    selectedCards.length === 1 &&
-    selectedCards[0].type === 'alter_the_future_now'
-  ) {
-    return {
-      valid: true,
-      intent: {
-        kind: 'single',
-        cardType: 'alter_the_future_now',
-        cardIds: [...cardIds],
-        actorId: playerId,
-      },
-    };
-  }
-
+  // Every card (including Alter the Future) may ONLY be played on your own turn.
   if (!isActorsTurn) {
     return { valid: false, reason: 'Chưa tới lượt của bạn!' };
   }
@@ -222,8 +207,13 @@ export function canPlayerNope(state: GameState, playerId: string): boolean {
   return player.hand.some((c) => c.type === 'nope');
 }
 
+/**
+ * Alter the Future may only be played by the CURRENT player during their own turn.
+ */
 export function canPlayerAlterNow(state: GameState, playerId: string): boolean {
   if (state.phase !== 'playing') return false;
+  const currentPlayer = state.players[state.currentPlayerIndex];
+  if (!currentPlayer || currentPlayer.id !== playerId) return false;
   const player = state.players.find((p) => p.id === playerId);
   if (!player || !player.isAlive) return false;
   return player.hand.some((c) => c.type === 'alter_the_future_now');

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Ban, CheckCircle2, Zap } from 'lucide-react';
+import { Ban, CheckCircle2 } from 'lucide-react';
 import { CARD_CATALOG, PlayerView } from '../engine';
 import { AvatarView } from './AvatarView';
 
@@ -8,7 +8,6 @@ interface InterruptBarProps {
   turnSecondsLeft: number | null;
   onPlayNope: (cardId: string, expectedNopeCount: number) => void;
   onPassNope: () => void;
-  onAlterNow: (cardId: string) => void;
 }
 
 export const InterruptBar: React.FC<InterruptBarProps> = ({
@@ -16,11 +15,9 @@ export const InterruptBar: React.FC<InterruptBarProps> = ({
   turnSecondsLeft,
   onPlayNope,
   onPassNope,
-  onAlterNow,
 }) => {
   const human = view.players.find((p) => p.id === view.viewerId);
   const nopeCard = human?.hand.find((c) => c.type === 'nope');
-  const alterCard = human?.hand.find((c) => c.type === 'alter_the_future_now');
 
   // Case 1: Active Nope Window (Fixed Floating Overlay — NEVER compresses roundtable)
   if (view.phase === 'nope_window' && view.pendingAction) {
@@ -120,26 +117,6 @@ export const InterruptBar: React.FC<InterruptBarProps> = ({
     );
   }
 
-  // Case 2: Out-of-turn Alter the Future NOW Floating Interrupt Button
-  if (
-    view.phase === 'playing' &&
-    view.canViewerAlterNow &&
-    alterCard &&
-    !view.canViewerPlay
-  ) {
-    return (
-      <div className="fixed left-1/2 -translate-x-1/2 bottom-[clamp(215px,32vh,285px)] z-[40] pointer-events-auto">
-        <button
-          type="button"
-          onClick={() => onAlterNow(alterCard.id)}
-          className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#7C3AED] hover:brightness-110 text-[#FFF8F0] font-display font-extrabold uppercase tracking-wide text-sm border-2 border-[#FFB732] shadow-[0_0_15px_rgba(255,183,50,0.5)] cursor-pointer animate-bounce"
-        >
-          <Zap className="w-4 h-4 text-[#FFB732] fill-current" />
-          ALTER NOW — SỬA TƯƠNG LAI NGAY!
-        </button>
-      </div>
-    );
-  }
-
+  // Alter the Future is now a normal on-turn card (no out-of-turn interrupt button).
   return null;
 };

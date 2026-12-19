@@ -844,7 +844,6 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         turnSecondsLeft={turnSecondsLeft}
         onPlayNope={onPlayNope}
         onPassNope={onPassNope}
-        onAlterNow={(cardId) => onPlayCards([cardId])}
       />
 
       {/* Bottom-Center Dynamic Curved Fan + Timer Banner + Inline Selection + Bottom-Right Buttons */}

@@ -3,7 +3,6 @@ import {
   applyAction,
   canPlayerNope,
   createInitialState,
-  decideBotAlterInterrupt,
   decideBotModalAction,
   decideBotNope,
   decideBotTurnAction,
@@ -307,35 +306,6 @@ export class RoomManager {
           room.botScheduleKey = '';
           this.broadcastRoom(room);
           this.ensureAutomationLoop(room);
-        }
-      } else {
-        // Human turn: occasionally check if an idle bot triggers Alter NOW
-        const hasIdleBotWithAlter = state.players.some(
-          (p) =>
-            p.isBot &&
-            p.isAlive &&
-            p.id !== current?.id &&
-            p.hand.some((c) => c.type === 'alter_the_future_now')
-        );
-        if (hasIdleBotWithAlter) {
-          if (room.botScheduleKey !== key) {
-            room.botScheduleKey = key;
-            room.botNextActAt = now + 1500;
-          }
-          if (now >= room.botNextActAt) {
-            room.botScheduleKey = `${key}:checked`;
-            for (const p of state.players) {
-              if (!p.isBot || !p.isAlive) continue;
-              const act = decideBotAlterInterrupt(state, p.id);
-              if (act) {
-                room.state = applyAction(state, act, now);
-                room.botScheduleKey = '';
-                this.broadcastRoom(room);
-                this.ensureAutomationLoop(room);
-                break;
-              }
-            }
-          }
         }
       }
       return;

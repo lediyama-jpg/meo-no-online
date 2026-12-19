@@ -314,33 +314,47 @@ describe('Core Card Mechanics & Edge Cases', () => {
     expect(state.turnsRemaining).toBe(1);
   });
 
-  it('handles Shuffle, See the Future (<3 cards edge case), Alter NOW out-of-turn, and Share the Future', () => {
+  it('handles Shuffle, See the Future (<3 cards edge case), Alter the Future (own turn only), and Share the Future', () => {
     const rng = seededRng(7);
     let state = makeCustomState({
       currentPlayerIndex: 0,
+      turnsRemaining: 2,
       drawPile: [c('d1', 'exploding_kitten'), c('d2', 'skip')], // only 2 cards
       players: [
-        { ...makePlayers(1)[0], id: 'p1', hand: [c('see', 'see_the_future'), c('shf', 'shuffle'), c('share', 'share_the_future')] },
+        { ...makePlayers(1)[0], id: 'p1', hand: [c('see', 'see_the_future'), c('shf', 'shuffle'), c('share', 'share_the_future'), c('alt1', 'alter_the_future_now')] },
         { ...makePlayers(1)[0], id: 'p2', hand: [c('alt', 'alter_the_future_now')] },
         { ...makePlayers(1)[0], id: 'p3', hand: [] },
       ],
     });
 
-    // P2 plays Alter the Future NOW out-of-turn while it's P1's turn!
-    state = applyAction(state, {
+    // P2 tries Alter the Future out-of-turn while it's P1's turn -> REJECTED
+    const outOfTurn = validatePlayCards(state, 'p2', ['alt']);
+    expect(outOfTurn.valid).toBe(false);
+    const rejected = applyAction(state, {
       type: 'PLAY_CARDS',
       playerId: 'p2',
       cardIds: ['alt'],
+    });
+    expect(rejected).toBe(state);
+    expect(getPlayerView(state, 'p2').canViewerAlterNow).toBe(false);
+    expect(getPlayerView(state, 'p1').canViewerAlterNow).toBe(true);
+
+    // P1 plays Alter the Future on own turn -> turn order + turnsRemaining preserved
+    state = applyAction(state, {
+      type: 'PLAY_CARDS',
+      playerId: 'p1',
+      cardIds: ['alt1'],
     });
     expect(state.phase).toBe('resolving_alter_future');
     expect(state.resolution?.type).toBe('alter_future');
     state = applyAction(state, {
       type: 'CONFIRM_ALTER_FUTURE',
-      playerId: 'p2',
+      playerId: 'p1',
       orderedCardIds: ['d2', 'd1'],
     });
     expect(state.phase).toBe('playing');
     expect(state.currentPlayerIndex).toBe(0); // Still P1's turn!
+    expect(state.turnsRemaining).toBe(2); // Stacked turns untouched
     expect(state.drawPile.map((x) => x.id)).toEqual(['d2', 'd1']);
 
     // P1 plays See the Future with only 2 cards in deck
@@ -585,6 +599,41 @@ describe('Core Card Mechanics & Edge Cases', () => {
     expect(state.phase).toBe('playing');
     expect(state.players[0].hand.some((x) => x.id === 'def2')).toBe(true);
     expect(state.players[1].hand).toHaveLength(0);
+  });
+
+  it('preserves turn order through Alter the Future + Nope window and timeout auto-confirm', () => {
+    let state = makeCustomState({
+      settings: {
+        enableNope: true,
+        turnTimeSeconds: 30,
+        maxPlayers: 7,
+        nopeWindowMs: 4500,
+      },
+      currentPlayerIndex: 1,
+      turnsRemaining: 3,
+      drawPile: [c('d1', 'skip'), c('d2', 'exploding_kitten'), c('d3', 'favor'), c('d4', 'shuffle')],
+      players: [
+        { ...makePlayers(1)[0], id: 'p1', hand: [c('altA', 'alter_the_future_now')] },
+        { ...makePlayers(1)[0], id: 'p2', hand: [c('altB', 'alter_the_future_now')] },
+        { ...makePlayers(1)[0], id: 'p3', hand: [] },
+      ],
+    });
+
+    // Out-of-turn P1 cannot hijack P2's turn
+    expect(applyAction(state, { type: 'PLAY_CARDS', playerId: 'p1', cardIds: ['altA'] })).toBe(state);
+
+    state = applyAction(state, { type: 'PLAY_CARDS', playerId: 'p2', cardIds: ['altB'] });
+    expect(state.phase).toBe('nope_window');
+    state = applyAction(state, { type: 'RESOLVE_NOPE_WINDOW' });
+    expect(state.phase).toBe('resolving_alter_future');
+    expect(state.currentPlayerIndex).toBe(1);
+
+    // Timeout keeps original order and returns turn to P2 with 3 turns intact
+    state = applyAction(state, { type: 'HANDLE_TIMEOUT' });
+    expect(state.phase).toBe('playing');
+    expect(state.currentPlayerIndex).toBe(1);
+    expect(state.turnsRemaining).toBe(3);
+    expect(state.drawPile.map((x) => x.id)).toEqual(['d1', 'd2', 'd3', 'd4']);
   });
 
   it('handles Exploding Kitten + Defuse save vs Explosion + Winner detection', () => {

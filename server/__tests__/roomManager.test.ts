@@ -88,6 +88,80 @@ describe('RoomManager Unit & Security Checks', () => {
 
     mgr.dispose();
   });
+
+  it('rejects out-of-turn Alter the Future on the server and preserves turn order for current player', () => {
+    const emitted: Record<string, unknown> = {};
+    const mgr = new RoomManager(
+      (socketId, payload) => {
+        emitted[socketId] = payload.view;
+      },
+      { enableAutomation: false, dealingGraceMsOverride: 0 }
+    );
+
+    const c1 = mgr.createRoom('s1', 'An', '/avatars/avatar_01.webp');
+    expect(c1.ok).toBe(true);
+    if (!c1.ok) return;
+
+    const j2 = mgr.joinRoom('s2', c1.roomCode, 'Bình', '/avatars/avatar_02.webp');
+    expect(j2.ok).toBe(true);
+    if (!j2.ok) return;
+
+    expect(
+      mgr.handleClientAction('s1', {
+        type: 'UPDATE_SETTINGS',
+        settings: { enableNope: false },
+      }).ok
+    ).toBe(true);
+    expect(mgr.handleClientAction('s1', { type: 'START_GAME' }).ok).toBe(true);
+
+    const state = mgr.getRoomState(c1.roomCode)!;
+    state.turnsRemaining = 2;
+
+    const currentIdx = state.currentPlayerIndex;
+    const otherIdx = currentIdx === 0 ? 1 : 0;
+    const currentPlayer = state.players[currentIdx];
+    const otherPlayer = state.players[otherIdx];
+    const currentSocket = currentPlayer.id === c1.playerId ? 's1' : 's2';
+    const otherSocket = otherPlayer.id === c1.playerId ? 's1' : 's2';
+
+    currentPlayer.hand.push({ id: 'alt_cur', type: 'alter_the_future_now' });
+    otherPlayer.hand.push({ id: 'alt_oth', type: 'alter_the_future_now' });
+
+    const topBefore = state.drawPile.slice(0, 3).map((x) => x.id);
+
+    // Non-current player CANNOT play Alter the Future
+    const rejected = mgr.handleClientAction(otherSocket, {
+      type: 'PLAY_CARDS',
+      cardIds: ['alt_oth'],
+    });
+    expect(rejected.ok).toBe(false);
+    expect(state.phase).toBe('playing');
+    expect(state.currentPlayerIndex).toBe(currentIdx);
+    expect(state.turnsRemaining).toBe(2);
+
+    // Current player plays Alter the Future and reverses the top 3 cards
+    const played = mgr.handleClientAction(currentSocket, {
+      type: 'PLAY_CARDS',
+      cardIds: ['alt_cur'],
+    });
+    expect(played.ok).toBe(true);
+    expect(mgr.getRoomState(c1.roomCode)!.phase).toBe('resolving_alter_future');
+
+    const reversedIds = [...topBefore].reverse();
+    const confirmed = mgr.handleClientAction(currentSocket, {
+      type: 'CONFIRM_ALTER_FUTURE',
+      orderedCardIds: reversedIds,
+    });
+    expect(confirmed.ok).toBe(true);
+
+    const afterState = mgr.getRoomState(c1.roomCode)!;
+    expect(afterState.phase).toBe('playing');
+    expect(afterState.currentPlayerIndex).toBe(currentIdx);
+    expect(afterState.turnsRemaining).toBe(2);
+    expect(afterState.drawPile.slice(0, 3).map((x) => x.id)).toEqual(reversedIds);
+
+    mgr.dispose();
+  });
 });
 
 describe('Socket.IO Realtime Multiplayer Integration', () => {
