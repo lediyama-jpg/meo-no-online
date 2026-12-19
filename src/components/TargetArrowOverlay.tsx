@@ -3,7 +3,7 @@ import { Check, Crosshair, X } from 'lucide-react';
 import { getVisibleAnchorRect } from '../animations/anchorRegistry';
 
 interface TargetArrowOverlayProps {
-  mode: 'favor' | 'combo2' | 'combo3';
+  mode: 'attack' | 'favor' | 'combo2' | 'combo3';
   origin: { x: number; y: number };
   pointer: { x: number; y: number } | null;
   snappedTargetId: string | null;
@@ -71,11 +71,13 @@ export const TargetArrowOverlay: React.FC<TargetArrowOverlayProps> = ({
   const pathD = `M ${origin.x} ${origin.y} Q ${ctrlX} ${ctrlY} ${tipX} ${tipY}`;
 
   const modeLabel =
-    mode === 'favor'
-      ? 'Xin Bài (Favor)'
-      : mode === 'combo2'
-        ? 'Combo 2x — Cướp 1 lá úp'
-        : 'Combo 3x — Chọn người để đòi bài';
+    mode === 'attack'
+      ? 'Tấn Công (2x) — Chọn mục tiêu'
+      : mode === 'favor'
+        ? 'Xin Bài (Favor)'
+        : mode === 'combo2'
+          ? 'Combo 2x — Cướp 1 lá úp'
+          : 'Combo 3x — Chọn người để đòi bài';
 
   const secsText =
     turnSecondsLeft !== null ? `${Math.max(0, Math.ceil(turnSecondsLeft))}s` : null;

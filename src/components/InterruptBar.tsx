@@ -23,6 +23,9 @@ export const InterruptBar: React.FC<InterruptBarProps> = ({
   if (view.phase === 'nope_window' && view.pendingAction) {
     const { intent, nopeCount, lastActorId } = view.pendingAction;
     const actor = view.players.find((p) => p.id === intent.actorId);
+    const target = intent.targetId
+      ? view.players.find((p) => p.id === intent.targetId)
+      : undefined;
     const meta = CARD_CATALOG[intent.cardType];
     const isCancelled = nopeCount % 2 === 1;
     const lastActor = view.players.find((p) => p.id === lastActorId);
@@ -66,6 +69,7 @@ export const InterruptBar: React.FC<InterruptBarProps> = ({
                     : intent.kind === 'combo3'
                       ? `Combo 3x ${meta.shortNameVi}`
                       : meta.nameVi}
+                  {target ? ` → ${target.name}` : ''}
                 </span>
                 {nopeCount > 0 && lastActor && (
                   <span className="text-[#D4B2A7] font-normal">

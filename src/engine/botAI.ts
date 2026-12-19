@@ -2,7 +2,7 @@ import { CAT_CARD_TYPES } from './cardCatalog';
 import {
   canPlayerNope,
   getAlivePlayers,
-  getNextAlivePlayerIndex,
+  getValidAttackTargets,
   getValidTargets,
 } from './rules';
 import { CardInstance, CardType, GameAction, GameState } from './types';
@@ -39,6 +39,22 @@ function pickBestTarget(
   if (sorted.length > 1 && rng() < 0.35) {
     return sorted[Math.floor(rng() * sorted.length)];
   }
+  return sorted[0];
+}
+
+function pickAttackTarget(
+  state: GameState,
+  botId: string,
+  rng: () => number
+) {
+  const valid = getValidAttackTargets(state, botId);
+  if (valid.length === 0) return null;
+  if (valid.length === 1) return valid[0];
+  // Prefer targeting opponents with fewest cards (higher danger), with variety
+  if (rng() < 0.45) {
+    return valid[Math.floor(rng() * valid.length)];
+  }
+  const sorted = [...valid].sort((a, b) => a.hand.length - b.hand.length);
   return sorted[0];
 }
 
@@ -153,8 +169,18 @@ export function decideBotTurnAction(
     }
 
     const attack = findCardByType(bot.hand, 'attack');
-    if (attack && (topKnownIsBomb || state.turnsRemaining >= 2 || rng() < 0.65)) {
-      return { type: 'PLAY_CARDS', playerId: botId, cardIds: [attack.id] };
+    const attackTarget = pickAttackTarget(state, botId, rng);
+    if (
+      attack &&
+      attackTarget &&
+      (topKnownIsBomb || state.turnsRemaining >= 2 || rng() < 0.65)
+    ) {
+      return {
+        type: 'PLAY_CARDS',
+        playerId: botId,
+        cardIds: [attack.id],
+        targetId: attackTarget.id,
+      };
     }
 
     const skip = findCardByType(bot.hand, 'skip');
@@ -288,9 +314,6 @@ export function decideBotNope(
   // Determine if bot wants to flip the current state
   const isBotOriginalActor = intent.actorId === botId;
   const isBotTargeted = intent.targetId === botId;
-  const currentIdx = state.players.findIndex((p) => p.id === intent.actorId);
-  const nextAliveIdx = getNextAlivePlayerIndex(state.players, currentIdx);
-  const isBotNextInLine = state.players[nextAliveIdx]?.id === botId;
 
   let shouldNope = false;
 
@@ -310,11 +333,11 @@ export function decideBotNope(
       shouldNope =
         intent.kind === 'combo3'
           ? rng() < 0.85
-          : intent.kind === 'combo2'
-            ? rng() < 0.6
-            : rng() < 0.45;
-    } else if (intent.cardType === 'attack' && isBotNextInLine) {
-      shouldNope = rng() < 0.7;
+          : intent.cardType === 'attack'
+            ? rng() < 0.7
+            : intent.kind === 'combo2'
+              ? rng() < 0.6
+              : rng() < 0.45;
     } else if (
       (intent.cardType === 'super_skip' || intent.kind === 'combo3') &&
       rng() < 0.25

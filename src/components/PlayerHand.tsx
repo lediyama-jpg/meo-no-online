@@ -23,7 +23,7 @@ import {
 import { CardInspectOverlay, InspectAction, InspectOrigin } from './CardInspectOverlay';
 import { CardView } from './CardView';
 
-type TargetMode = false | 'favor' | 'combo2' | 'combo3';
+type TargetMode = false | 'attack' | 'favor' | 'combo2' | 'combo3';
 
 interface PlayInfo {
   canPlay: boolean;
@@ -46,7 +46,7 @@ interface PlayerHandProps {
   targetingCardIds?: string[];
   onPlayCards: (cardIds: string[]) => void;
   onStartTargeting: (
-    mode: 'favor' | 'combo2' | 'combo3',
+    mode: 'attack' | 'favor' | 'combo2' | 'combo3',
     cardIds: string[]
   ) => void;
   onConfirmGiveCard: (cardId: string) => void;
@@ -285,6 +285,23 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
       view.phase !== 'playing'
         ? 'Đang chờ xử lý hành động khác trên bàn...'
         : 'Chưa tới lượt của bạn!';
+
+    if (cards.length === 1 && first.type === 'attack') {
+      const hasAliveOpponents = view.players.some(
+        (p) => p.id !== view.viewerId && p.isAlive
+      );
+      const canPlay = view.canViewerPlay && hasAliveOpponents;
+      return {
+        canPlay,
+        needsTarget: 'attack',
+        label: hasAliveOpponents ? 'ĐÁNH BÀI' : 'HẾT MỤC TIÊU',
+        hint: canPlay
+          ? meta.descriptionVi
+          : !view.canViewerPlay
+            ? notTurnReason
+            : 'Không có đối thủ nào còn sống để Tấn Công!',
+      };
+    }
 
     if (cards.length === 1 && first.type === 'favor') {
       const canPlay = view.canViewerPlay && hasTargets;

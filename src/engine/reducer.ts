@@ -239,6 +239,9 @@ function describeIntentVi(state: GameState, intent: PlayIntent): string {
     }
     return `${actorLabel} đánh Combo 3x ${meta.nameVi} nhắm vào ${targetLabel}`;
   }
+  if (intent.cardType === 'attack' && target) {
+    return `${actorLabel} Tấn Công (2x) nhắm vào ${targetLabel}`;
+  }
   if (intent.cardType === 'favor') {
     return `${actorLabel} dùng ${meta.nameVi} lên ${targetLabel}`;
   }
@@ -417,20 +420,27 @@ function executeIntent(
     case 'attack': {
       const stackedTurns =
         state.turnsRemaining > 1 ? state.turnsRemaining + 2 : 2;
-      const nextIdx = getNextAlivePlayerIndex(
-        state.players,
-        state.currentPlayerIndex
-      );
-      const nextPlayer = state.players[nextIdx];
+      let targetIdx = intent.targetId
+        ? state.players.findIndex(
+            (p) => p.id === intent.targetId && p.id !== actor.id && p.isAlive
+          )
+        : -1;
+      if (targetIdx === -1) {
+        targetIdx = getNextAlivePlayerIndex(
+          state.players,
+          state.currentPlayerIndex
+        );
+      }
+      const targetPlayer = state.players[targetIdx];
       return {
         ...state,
         phase: 'playing',
-        currentPlayerIndex: nextIdx,
+        currentPlayerIndex: targetIdx,
         turnsRemaining: stackedTurns,
         turnStartedAt: now,
         logs: appendLog(
           state.logs,
-          `⚔️ ${formatPlayerTag(actor)} Tấn Công! ${formatPlayerTag(nextPlayer)} phải đi ${stackedTurns} lượt liên tiếp!`,
+          `⚔️ ${formatPlayerTag(actor)} Tấn Công! ${formatPlayerTag(targetPlayer)} phải đi ${stackedTurns} lượt liên tiếp!`,
           'danger',
           now,
           state.eventSeq

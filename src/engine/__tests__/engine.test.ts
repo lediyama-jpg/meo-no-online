@@ -277,11 +277,12 @@ describe('Core Card Mechanics & Edge Cases', () => {
     expect(state.currentPlayerIndex).toBe(0);
     expect(state.turnsRemaining).toBe(3);
 
-    // P1 plays Attack -> pushes 3 + 2 = 5 turns to P2!
+    // P1 plays Attack -> pushes 3 + 2 = 5 turns to chosen target P2!
     state = applyAction(state, {
       type: 'PLAY_CARDS',
       playerId: 'p1',
       cardIds: ['atk1'],
+      targetId: 'p2',
     });
     expect(state.currentPlayerIndex).toBe(1);
     expect(state.turnsRemaining).toBe(5);
@@ -295,11 +296,12 @@ describe('Core Card Mechanics & Edge Cases', () => {
     expect(state.currentPlayerIndex).toBe(1);
     expect(state.turnsRemaining).toBe(4);
 
-    // P2 chains Attack -> pushes 4 + 2 = 6 turns to P3
+    // P2 chains Attack -> pushes 4 + 2 = 6 turns to chosen target P3
     state = applyAction(state, {
       type: 'PLAY_CARDS',
       playerId: 'p2',
       cardIds: ['atk2'],
+      targetId: 'p3',
     });
     expect(state.currentPlayerIndex).toBe(2);
     expect(state.turnsRemaining).toBe(6);
@@ -312,6 +314,36 @@ describe('Core Card Mechanics & Edge Cases', () => {
     });
     expect(state.currentPlayerIndex).toBe(0);
     expect(state.turnsRemaining).toBe(1);
+  });
+
+  it('requires a valid alive opponent target for Attack and allows skipping next player or targeting 0-card opponent', () => {
+    let state = makeCustomState({
+      players: [
+        { ...makePlayers(1)[0], id: 'p1', hand: [c('atk1', 'attack')] },
+        { ...makePlayers(1)[0], id: 'p2', hand: [c('t1', 'taco_cat')] },
+        { ...makePlayers(1)[0], id: 'p3', hand: [] }, // 0 cards but alive!
+        { ...makePlayers(1)[0], id: 'p4', isAlive: false, hand: [] }, // eliminated
+      ],
+    });
+
+    // Reject missing target, self target, and dead target
+    expect(validatePlayCards(state, 'p1', ['atk1']).valid).toBe(false);
+    expect(validatePlayCards(state, 'p1', ['atk1'], 'p1').valid).toBe(false);
+    expect(validatePlayCards(state, 'p1', ['atk1'], 'p4').valid).toBe(false);
+    expect(
+      applyAction(state, { type: 'PLAY_CARDS', playerId: 'p1', cardIds: ['atk1'] })
+    ).toBe(state);
+
+    // Allow targeting P3 (skipping P2 AND even though P3 holds 0 cards)
+    expect(validatePlayCards(state, 'p1', ['atk1'], 'p3').valid).toBe(true);
+    state = applyAction(state, {
+      type: 'PLAY_CARDS',
+      playerId: 'p1',
+      cardIds: ['atk1'],
+      targetId: 'p3',
+    });
+    expect(state.currentPlayerIndex).toBe(2);
+    expect(state.turnsRemaining).toBe(2);
   });
 
   it('handles Shuffle, See the Future (<3 cards edge case), Alter the Future (own turn only), and Share the Future', () => {
@@ -677,11 +709,12 @@ describe('Core Card Mechanics & Edge Cases', () => {
       ],
     });
 
-    // P1 plays Attack -> opens nope_window
+    // P1 plays Attack targeting P2 -> opens nope_window
     state = applyAction(state, {
       type: 'PLAY_CARDS',
       playerId: 'p1',
       cardIds: ['atk'],
+      targetId: 'p2',
     });
     expect(state.phase).toBe('nope_window');
     expect(state.pendingAction?.nopeCount).toBe(0);

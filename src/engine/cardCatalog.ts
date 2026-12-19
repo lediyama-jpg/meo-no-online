@@ -66,9 +66,9 @@ export const CARD_CATALOG: Record<CardType, CardMeta> = {
     isInterrupt: false,
     canPlayOutOfTurn: false,
     isNopeable: true,
-    needsTarget: false,
+    needsTarget: true,
     descriptionVi:
-      'Kết thúc lượt không cần rút bài, ép người kế tiếp đi 2 lượt liên tiếp. Cộng dồn thêm +2 lượt nếu bạn đang bị tấn công!',
+      'Kết thúc lượt không cần rút bài, chọn 1 đối thủ còn sống để ép họ đi 2 lượt liên tiếp. Cộng dồn thêm +2 lượt nếu bạn đang bị tấn công!',
     gradientClass: 'from-amber-500 via-orange-600 to-red-700',
     borderClass: 'border-amber-300/80',
     badgeClass: 'bg-orange-950/80 text-amber-200 border-amber-400/40',
@@ -86,7 +86,7 @@ export const CARD_CATALOG: Record<CardType, CardMeta> = {
     isNopeable: true,
     needsTarget: false,
     descriptionVi:
-      'Tự đánh lên chính mình để đi 3 lượt liên tiếp (hoặc cộng thêm 3 lượt). Có thể dùng Attack sau đó để đẩy toàn bộ sang người kế tiếp!',
+      'Tự đánh lên chính mình để đi 3 lượt liên tiếp (hoặc cộng thêm 3 lượt). Có thể dùng Attack sau đó để đẩy toàn bộ sang đối thủ bạn chọn!',
     gradientClass: 'from-red-600 via-rose-700 to-amber-700',
     borderClass: 'border-red-300/80',
     badgeClass: 'bg-red-950/80 text-red-200 border-red-400/40',

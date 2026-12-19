@@ -54,7 +54,7 @@ Toàn bộ tài nguyên hiển thị của game được tách gọn trong thư 
      - `attack_1..4.webp`, `personal_attack_1..3.webp`, `skip_1..4.webp`, `super_skip_1..3.webp`
      - `favor_1..4.webp`, `shuffle_1..4.webp`, `see_the_future_1..4.webp`
      - `alter_the_future_now_1..3.webp`, `share_the_future_1..3.webp`, `bury_1..3.webp`, `potluck_1..3.webp`
-     - `taco_cat_1..3.webp`, `hairy_potato_cat_1..3.webp`, `cattermelon_1..3.webp`, `beard_cat_1..3.webp`, `rainbow_ralphing_cat_1..3.webp`
+     - `taco_cat.webp`, `hairy_potato_cat.webp`, `cattermelon.webp`, `beard_cat.webp`, `rainbow_ralphing_cat.webp`
    - Danh sách cấu hình biến thể và câu biểu cảm nhanh nằm tại `src/config/cardAssets.ts` (`QUICK_EMOTES`, `QUICK_REACTIONS`).
 
 2. **Thay bộ 28 Avatar (`public/avatars/`):**

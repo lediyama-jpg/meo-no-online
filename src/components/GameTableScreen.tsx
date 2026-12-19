@@ -220,7 +220,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   };
 
   const [targetingState, setTargetingState] = useState<{
-    mode: 'favor' | 'combo2' | 'combo3';
+    mode: 'attack' | 'favor' | 'combo2' | 'combo3';
     cardIds: string[];
     origin: { x: number; y: number };
     pointer: { x: number; y: number } | null;
@@ -337,7 +337,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const isInlineGiveActive = !anim.delayModal && (showGiveFavor || showGivePotluck);
 
   const handleStartTargeting = (
-    mode: 'favor' | 'combo2' | 'combo3',
+    mode: 'attack' | 'favor' | 'combo2' | 'combo3',
     cardIds: string[]
   ) => {
     const cardRect = cardIds[0]
@@ -761,7 +761,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       >
         {opponents.map((opp, idx) => {
           const slot = polarSeats[idx % polarSeats.length];
-          const isValidTarget = opp.isAlive && opp.cardCount > 0;
+          const isValidTarget =
+            targetingState?.mode === 'attack'
+              ? opp.isAlive
+              : opp.isAlive && opp.cardCount > 0;
           const snappedId =
             targetingState?.hoveredTargetId ?? targetingState?.lockedTargetId;
           const targetStatus = !targetingState
@@ -860,7 +863,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         onDrawCard={onDrawCard}
       />
 
-      {/* Comic Curved SVG Targeting Arrow Overlay (Favor / Combo 2 / Combo 3) */}
+      {/* Comic Curved SVG Targeting Arrow Overlay (Attack / Favor / Combo 2 / Combo 3) */}
       {targetingState && (
         <TargetArrowOverlay
           mode={targetingState.mode}

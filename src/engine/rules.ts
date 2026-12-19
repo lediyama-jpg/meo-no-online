@@ -37,6 +37,16 @@ export function getValidTargets(state: GameState, actorId: string): Player[] {
   );
 }
 
+/**
+ * Valid targets for Attack: any alive opponent (even with 0 cards on hand).
+ */
+export function getValidAttackTargets(
+  state: GameState,
+  actorId: string
+): Player[] {
+  return state.players.filter((p) => p.id !== actorId && p.isAlive);
+}
+
 export interface PlayValidationResult {
   valid: boolean;
   reason?: string;
@@ -113,6 +123,22 @@ export function validatePlayCards(
       };
     }
 
+    if (card.type === 'attack') {
+      const validTargets = getValidAttackTargets(state, playerId);
+      if (validTargets.length === 0) {
+        return {
+          valid: false,
+          reason: 'Không có đối thủ nào còn sống để Tấn Công!',
+        };
+      }
+      if (!targetId || !validTargets.some((t) => t.id === targetId)) {
+        return {
+          valid: false,
+          reason: 'Vui lòng chọn 1 đối thủ còn sống để Tấn Công!',
+        };
+      }
+    }
+
     if (card.type === 'favor') {
       const validTargets = getValidTargets(state, playerId);
       if (validTargets.length === 0) {
@@ -136,7 +162,10 @@ export function validatePlayCards(
         cardType: card.type,
         cardIds: [...cardIds],
         actorId: playerId,
-        targetId: card.type === 'favor' ? targetId : undefined,
+        targetId:
+          card.type === 'favor' || card.type === 'attack'
+            ? targetId
+            : undefined,
       },
     };
   }

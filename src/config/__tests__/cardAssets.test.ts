@@ -15,15 +15,15 @@ describe('Card Assets from card-f', () => {
 
     for (const cardType of ALL_CARD_TYPES) {
       const asset = CARD_VISUAL_ASSETS[cardType];
-      expect(asset.imageVariants.length).toBeGreaterThanOrEqual(3);
+      expect(asset.imageVariants.length).toBeGreaterThanOrEqual(1);
       for (const url of asset.imageVariants) {
         expect(url).toMatch(/^\/cards\/[a-z0-9_]+\.webp$/);
       }
       totalVariants += asset.imageVariants.length;
     }
 
-    // 71 face variants + 1 card back = 72 total images from card-f
-    expect(totalVariants).toBe(71);
+    // 61 face variants (5 cat cards use 1 updated image each) + 1 card back = 62 total images
+    expect(totalVariants).toBe(61);
   });
 
   it('deterministically maps cardId across available variants', () => {
