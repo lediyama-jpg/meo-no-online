@@ -154,7 +154,7 @@ export function getPlayerView(state: GameState, viewerId: string): PlayerView {
       state.discardPile.length > 0
         ? state.discardPile[state.discardPile.length - 1]
         : null,
-    recentDiscardCards: state.discardPile.slice(-4),
+    recentDiscardCards: state.discardPile.slice(-6),
     lastDiscardActorId: state.lastDiscardActorId ?? null,
     discardCount: state.discardPile.length,
     currentPlayerIndex: state.currentPlayerIndex,

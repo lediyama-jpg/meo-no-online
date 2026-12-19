@@ -1127,7 +1127,7 @@ export function applyAction(
           {
             id: `log_start_${now}`,
             timestamp: now,
-            message: `🎮 Ván đấu bắt đầu (${playersWithHands.length} người, ${playersWithHands.length - 1} Mèo Nổ trong chồng bài). ${formatPlayerTag(starter)} đi trước!`,
+            message: `🎮 Ván đấu bắt đầu (${playersWithHands.length} người, ${playersWithHands.length + 1} Mèo Nổ trong chồng bài). ${formatPlayerTag(starter)} đi trước!`,
             tone: 'special',
           },
         ],
@@ -1358,39 +1358,27 @@ export function applyAction(
         Boolean(state.resolution.afterElimination);
 
       if (isDefuseInsert) {
-        const humanPos = insertIndex + 1;
-        const deckSize = nextDrawPile.length;
-        const posHint =
+        // Keep placement strictly secret: only the placing player remembers index 0
+        const nextKnowledge =
           insertIndex === 0
-            ? ' (trên cùng)'
-            : insertIndex === deckSize - 1
-              ? ' (dưới cùng)'
-              : '';
-        const detail = `vị trí #${humanPos}/${deckSize}${posHint}`;
-        const ev = emitEvent(state, {
-          type: 'ek_placed',
-          actorId: action.playerId,
-          detail,
-        });
-
-        // Public announcement: if placed on top (#1), everyone knows the top card is an Exploding Kitten
-        const nextKnowledge: Record<string, PrivatePlayerKnowledge> = {};
-        if (insertIndex === 0) {
-          for (const p of state.players) {
-            nextKnowledge[p.id] = { knownTopCards: ['exploding_kitten'] };
-          }
-        }
+            ? invalidateTopKnowledge(action.playerId, [card.type])
+            : invalidateTopKnowledge();
 
         const logMsg = isAfterElimination
-          ? `💣 ${formatPlayerTag(player)} (đã bị loại) đã đặt lại Mèo Nổ vào ${detail}!`
-          : `💣 ${formatPlayerTag(player)} đã đặt lại Mèo Nổ vào ${detail}!`;
+          ? `💣 ${formatPlayerTag(player)} (đã bị loại) đã đặt lại Mèo Nổ bí mật vào chồng bài rút.`
+          : `🛡️ ${formatPlayerTag(player)} đã gỡ bom thành công và đặt lại Mèo Nổ bí mật vào chồng bài rút.`;
 
         const baseAfterInsert: GameState = {
           ...state,
           drawPile: nextDrawPile,
           privateKnowledge: nextKnowledge,
-          ...ev,
-          logs: appendLog(state.logs, logMsg, 'danger', now, ev.eventSeq),
+          logs: appendLog(
+            state.logs,
+            logMsg,
+            isAfterElimination ? 'danger' : 'success',
+            now,
+            state.eventSeq
+          ),
         };
 
         if (isAfterElimination) {

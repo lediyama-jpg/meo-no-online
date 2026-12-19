@@ -250,9 +250,6 @@ export function useGameController() {
       case 'defused':
         soundEngine.play('defuse');
         break;
-      case 'ek_placed':
-        soundEngine.play('heartbeat');
-        break;
       case 'noped':
         soundEngine.play('nope');
         break;

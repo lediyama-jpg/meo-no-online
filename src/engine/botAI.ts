@@ -128,8 +128,9 @@ export function decideBotTurnAction(
     knownTop && knownTop.length > 0 && knownTop[0] !== 'exploding_kitten'
   );
 
-  const aliveCount = getAlivePlayers(state.players).length;
-  const ekCount = Math.max(1, aliveCount - 1);
+  const ekCount = state.drawPile.filter(
+    (c) => c.type === 'exploding_kitten'
+  ).length;
   const dangerRatio =
     state.drawPile.length > 0 ? ekCount / state.drawPile.length : 0;
   const hasDefuse = bot.hand.some((c) => c.type === 'defuse');

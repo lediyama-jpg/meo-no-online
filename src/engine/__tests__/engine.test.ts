@@ -100,7 +100,7 @@ describe('Card Catalog & Dynamic Deck Scaling', () => {
   });
 
   it.each([2, 3, 4, 5, 7, 10])(
-    'deals 7 random + 1 Defuse (8 cards) per player and inserts (N-1) EK + 3 Defuse for %i players',
+    'deals 7 random + 1 Defuse (8 cards) per player and inserts (N+1) EK + 3 Defuse for %i players',
     (playerCount) => {
       const rng = seededRng(playerCount * 97);
       let state = createInitialState('Host', '😸', 1000, rng);
@@ -139,7 +139,7 @@ describe('Card Catalog & Dynamic Deck Scaling', () => {
         (x) => x.type === 'exploding_kitten'
       );
       const deckDefuses = started.drawPile.filter((x) => x.type === 'defuse');
-      expect(deckEks).toHaveLength(playerCount - 1);
+      expect(deckEks).toHaveLength(playerCount + 1);
       expect(deckDefuses).toHaveLength(3);
     }
   );
@@ -677,9 +677,10 @@ describe('Core Card Mechanics & Edge Cases', () => {
       ],
     });
 
-    // P1 draws EK -> Defuses and inserts at top (index 0) -> publicly announced!
+    // P1 draws EK -> Defuses and inserts at top (index 0) -> kept SECRET from P2!
     state = applyAction(state, { type: 'DRAW_CARD', playerId: 'p1' });
     expect(state.phase).toBe('resolving_defuse');
+    expect(state.lastEvent?.type).toBe('defused');
     expect(getPlayerView(state, 'p2').explodingKittensLeft).toBe(1);
     state = applyAction(state, {
       type: 'CONFIRM_INSERT_CARD',
@@ -688,12 +689,15 @@ describe('Core Card Mechanics & Edge Cases', () => {
     });
     expect(state.phase).toBe('playing');
     expect(state.currentPlayerIndex).toBe(1);
-    expect(state.lastEvent?.type).toBe('ek_placed');
-    expect(state.lastEvent?.detail).toContain('#1/2');
-    expect(state.logs[state.logs.length - 1].message).toContain('#1/2');
-    expect(state.privateKnowledge['p2']?.knownTopCards).toEqual([
+    expect(state.lastEvent?.type).toBe('defused');
+    const defuseLog = state.logs[state.logs.length - 1].message;
+    expect(defuseLog).toContain('đã gỡ bom thành công');
+    expect(defuseLog).not.toContain('#1');
+    expect(defuseLog).not.toContain('trên cùng');
+    expect(state.privateKnowledge['p1']?.knownTopCards).toEqual([
       'exploding_kitten',
     ]);
+    expect(state.privateKnowledge['p2']).toBeUndefined();
     expect(getPlayerView(state, 'p2').explodingKittensLeft).toBe(2);
 
     // P2 draws EK with no Defuse (only 1 alive left) -> Explodes -> P1 wins immediately!
@@ -703,7 +707,7 @@ describe('Core Card Mechanics & Edge Cases', () => {
     expect(state.winnerId).toBe('p1');
   });
 
-  it('lets an eliminated player reinsert Exploding Kitten in 3+ player match, announces position, and advances turn cleanly', () => {
+  it('lets an eliminated player reinsert Exploding Kitten in 3+ player match secretly and advances turn cleanly', () => {
     let state = makeCustomState({
       currentPlayerIndex: 1,
       turnsRemaining: 3, // Stacked attacks on P2
@@ -743,7 +747,7 @@ describe('Core Card Mechanics & Edge Cases', () => {
       p1View.resolution?.type === 'defuse' ? p1View.resolution.kittenCard.id : ''
     ).toBe('hidden');
 
-    // P2 places EK back at position 1 (#2/4) -> announced publicly & turn moves to P3 with 1 turn!
+    // P2 places EK back at position 1 -> stays SECRET from everyone & turn moves to P3 with 1 turn!
     state = applyAction(state, {
       type: 'CONFIRM_INSERT_CARD',
       playerId: 'p2',
@@ -753,9 +757,10 @@ describe('Core Card Mechanics & Edge Cases', () => {
     expect(state.currentPlayerIndex).toBe(2); // Advances to P3 even though P2 had turnsRemaining=3
     expect(state.turnsRemaining).toBe(1);
     expect(state.drawPile.map((x) => x.id)).toEqual(['s1', 'ek1', 's2', 'ek2']);
-    expect(state.lastEvent?.type).toBe('ek_placed');
-    expect(state.lastEvent?.detail).toContain('#2/4');
-    expect(state.logs[state.logs.length - 1].message).toContain('#2/4');
+    expect(state.lastEvent?.type).toBe('explosion');
+    const elimInsertLog = state.logs[state.logs.length - 1].message;
+    expect(elimInsertLog).toContain('bí mật');
+    expect(elimInsertLog).not.toContain('#2');
     expect(getPlayerView(state, 'p1').explodingKittensLeft).toBe(2);
 
     // Timeout while another eliminated player is placing EK still resolves safely
@@ -775,7 +780,7 @@ describe('Core Card Mechanics & Edge Cases', () => {
     expect(state2.currentPlayerIndex).toBe(1);
     expect(state2.turnsRemaining).toBe(1);
     expect(state2.drawPile).toHaveLength(3);
-    expect(state2.lastEvent?.type).toBe('ek_placed');
+    expect(state2.lastEvent?.type).toBe('explosion');
   });
 
   it('handles Nope cancellation, Yup! chain, Nope x3, and concurrent stale Nope guard', () => {

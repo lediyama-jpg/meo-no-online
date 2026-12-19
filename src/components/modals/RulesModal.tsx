@@ -66,7 +66,7 @@ export const RulesModal: React.FC<RulesModalProps> = ({ onClose }) => {
                   1. Chia bài khởi đầu
                 </h4>
                 <p className="text-xs sm:text-sm text-[#D4B2A7] leading-relaxed">
-                  Mỗi người nhận <strong className="text-[#FFF8F0]">7 lá ngẫu nhiên + 1 lá Gỡ Bom (Defuse)</strong> = 8 lá. Chồng bài rút được trộn thêm <strong className="text-[#FFF8F0]">(Số người - 1)</strong> lá Mèo Nổ và đúng <strong className="text-[#FFF8F0]">3 lá Gỡ Bom</strong> bổ sung.
+                  Mỗi người nhận <strong className="text-[#FFF8F0]">7 lá ngẫu nhiên + 1 lá Gỡ Bom (Defuse)</strong> = 8 lá. Chồng bài rút được trộn thêm <strong className="text-[#FFF8F0]">(Số người + 1)</strong> lá Mèo Nổ và đúng <strong className="text-[#FFF8F0]">3 lá Gỡ Bom</strong> bổ sung.
                 </p>
               </div>
 

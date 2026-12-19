@@ -21,6 +21,7 @@ import { ConnectionStatus } from '../network/socketClient';
 import { AnimationLayer } from './AnimationLayer';
 import { CardView } from './CardView';
 import { Combo2StealOverlay } from './Combo2StealOverlay';
+import { DiscardSpread } from './DiscardSpread';
 import { InterruptBar } from './InterruptBar';
 import { MeoNoLogo } from './MeoNoLogo';
 import { PlayerHand } from './PlayerHand';
@@ -231,7 +232,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const [bannerToast, setBannerToast] = useState<{
     id: number;
     text: string;
-    tone: 'explosion' | 'defused' | 'ek_placed';
+    tone: 'explosion' | 'defused';
   } | null>(null);
 
   // Auto-cancel arrow targeting cleanly on timeout, turn end, or phase interrupt (e.g. Alter NOW / Explosion)
@@ -267,26 +268,19 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   useEffect(() => {
     const ev = view.lastEvent;
     if (!ev) return;
-    if (
-      ev.type === 'explosion' ||
-      ev.type === 'defused' ||
-      ev.type === 'ek_placed'
-    ) {
+    if (ev.type === 'explosion' || ev.type === 'defused') {
       const actor = view.players.find((p) => p.id === ev.actorId);
-      const durationMs = ev.type === 'ek_placed' ? 4500 : 2400;
       setBannerToast({
         id: ev.seq,
         text:
           ev.type === 'explosion'
             ? `💥 BÙM! ${actor?.name ?? 'Người chơi'} đã NỔ tung!`
-            : ev.type === 'defused'
-              ? `🛡️ ${actor?.name ?? 'Người chơi'} đã GỠ BOM thành công!`
-              : `📍 ${actor?.name ?? 'Người chơi'} đã đặt Mèo Nổ vào ${ev.detail ?? 'chồng bài'}!`,
+            : `🛡️ ${actor?.name ?? 'Người chơi'} đã GỠ BOM thành công!`,
         tone: ev.type,
       });
       const t = window.setTimeout(() => {
         setBannerToast((curr) => (curr?.id === ev.seq ? null : curr));
-      }, durationMs);
+      }, 2400);
       return () => window.clearTimeout(t);
     }
   }, [view.lastEvent, view.players]);
@@ -596,9 +590,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             className={`px-4 py-2 rounded-[12px] border-2 text-center font-display font-extrabold uppercase tracking-wide text-sm sm:text-lg shadow-2xl animate-explode-burst ${
               bannerToast.tone === 'explosion'
                 ? 'bg-[#2A1111]/95 border-[#E63946] text-[#FFF8F0]'
-                : bannerToast.tone === 'ek_placed'
-                  ? 'bg-[#2B1508]/95 border-[#FFB732] text-[#FFE066]'
-                  : 'bg-[#122619]/95 border-[#38B000] text-[#FFF8F0]'
+                : 'bg-[#122619]/95 border-[#38B000] text-[#FFF8F0]'
             }`}
           >
             {bannerToast.text}
@@ -709,8 +701,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             </div>
           </div>
 
-          {/* Exact Center of Table: Single Discard Pile (BÀI ĐÁNH) Inside Golden Arrows */}
-          <div className="absolute left-1/2 top-[47%] -translate-x-1/2 -translate-y-1/2 z-[12] flex flex-col items-center select-none">
+          {/* Exact Center of Table: Horizontal Discard Spread (BÀI ĐÁNH) Inside Golden Arrows */}
+          <div className="absolute left-1/2 top-[47%] -translate-x-1/2 -translate-y-1/2 z-[12] flex flex-col items-center select-none max-w-[66%] sm:max-w-[54%]">
             {view.topDiscard && (
               <div
                 aria-hidden="true"
@@ -719,34 +711,21 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             )}
 
             <div data-anim-anchor="discard-pile" className="relative z-10">
-              {view.topDiscard ? (
-                <div className="relative">
-                  {view.discardCount > 1 && (
-                    <div className="absolute inset-0 rounded-[12px] bg-white/88 border-2 border-[#1F0C0C] -rotate-6 pointer-events-none" />
-                  )}
-                  <div
-                    className="relative transition-transform duration-200"
-                    style={{ transform: `rotate(${anim.discardAngleDeg}deg)` }}
-                    key={view.topDiscard.id}
-                  >
-                    <CardView
-                      type={view.topDiscard.type}
-                      cardId={view.topDiscard.id}
-                      size="md"
-                      className="!w-[74px] !h-[104px] sm:!w-[96px] sm:!h-[136px] lg:!w-[106px] lg:!h-[148px]"
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div className="w-[74px] h-[104px] sm:w-[96px] sm:h-[136px] lg:w-[106px] lg:h-[148px] rounded-[12px] border-2 border-dashed border-[#FFD166]/45 bg-[#240705]/45 flex flex-col items-center justify-center text-center p-2 text-[#FFF3B0]/85">
-                  <span className="text-xl sm:text-2xl mb-0.5">🃏</span>
-                  <span className="text-[10px] font-semibold">Chưa đánh</span>
-                </div>
-              )}
+              <DiscardSpread
+                recentCards={
+                  view.recentDiscardCards.length > 0
+                    ? view.recentDiscardCards
+                    : view.topDiscard
+                      ? [view.topDiscard]
+                      : []
+                }
+                totalCount={view.discardCount}
+                latestAngleDeg={anim.discardAngleDeg}
+              />
             </div>
 
-            <span className="mt-1.5 font-display font-extrabold uppercase tracking-wider text-xs sm:text-sm text-[#FFF3B0] drop-shadow-[0_2px_3px_rgba(0,0,0,0.9)] relative z-10">
-              BÀI ĐÁNH
+            <span className="mt-1.5 font-display font-extrabold uppercase tracking-wider text-xs sm:text-sm text-[#FFF3B0] drop-shadow-[0_2px_3px_rgba(0,0,0,0.9)] relative z-10 whitespace-nowrap">
+              BÀI ĐÁNH{view.discardCount > 5 ? ` • ${view.discardCount} lá` : ''}
             </span>
           </div>
         </RoundtableBackground>

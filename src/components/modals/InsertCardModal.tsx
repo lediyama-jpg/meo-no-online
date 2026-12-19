@@ -65,9 +65,9 @@ export const InsertCardModal: React.FC<InsertCardModalProps> = ({
           </h3>
           <p className="text-xs text-[#D4B2A7]">
             {isEliminated
-              ? 'Bạn không có Gỡ Bom và đã nổ tung! Hãy chọn vị trí đặt lại lá Mèo Nổ — cả bàn sẽ nhận thông báo thứ tự bạn đặt.'
+              ? 'Bạn không có Gỡ Bom và đã nổ tung! Hãy chọn vị trí bí mật để đặt lại lá Mèo Nổ vào chồng bài rút.'
               : isDefuse
-                ? 'Chọn vị trí đặt lại Mèo Nổ — toàn bộ người chơi sẽ nhận thông báo thứ tự bạn đặt (vị trí 1 = trên cùng!).'
+                ? 'Chọn vị trí bí mật để giấu Mèo Nổ (vị trí 1 = người kế tiếp rút trúng ngay!).'
                 : card.type === 'exploding_kitten'
                   ? 'Hú hồn! Bạn rút trúng Mèo Nổ bằng Chôn Bài nên KHÔNG NỔ — chọn chỗ giấu nó đi!'
                   : 'Chọn vị trí muốn đặt lá bài này trở lại chồng bài rút.'}

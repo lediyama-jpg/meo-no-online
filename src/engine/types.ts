@@ -142,7 +142,6 @@ export interface GameEvent {
   type:
     | 'explosion'
     | 'defused'
-    | 'ek_placed'
     | 'noped'
     | 'yup'
     | 'stolen'

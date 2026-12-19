@@ -66,7 +66,7 @@ export function getDynamicDeckRecipe(
 
 /**
  * Deals 7 random base cards + 1 Defuse (= 8 cards/player),
- * then inserts (N - 1) Exploding Kittens + exactly 3 extra Defuse cards into the draw pile.
+ * then inserts (N + 1) Exploding Kittens + exactly 3 extra Defuse cards into the draw pile.
  */
 export function buildAndDealDeck(
   players: Player[],
@@ -105,7 +105,7 @@ export function buildAndDealDeck(
 
   const remainingBase = shuffledBase.slice(cursor);
 
-  const kittensCount = Math.max(1, players.length - 1);
+  const kittensCount = players.length + 1;
   const kittens: CardInstance[] = Array.from({ length: kittensCount }, () => ({
     id: nextId('ek'),
     type: 'exploding_kitten',
