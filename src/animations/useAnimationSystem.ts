@@ -514,8 +514,13 @@ export function useAnimationSystem(
     // ---------------------------------------------------------
     // 2. EXPLODING KITTEN DRAWN (Defused or Exploded)
     // ---------------------------------------------------------
+    const isEliminatedReinsert =
+      view.resolution?.type === 'defuse' &&
+      Boolean(view.resolution.afterElimination);
     const drewEkDefuse =
-      view.phase === 'resolving_defuse' && prev.phase === 'playing';
+      view.phase === 'resolving_defuse' &&
+      prev.phase === 'playing' &&
+      !isEliminatedReinsert;
     const drewEkExplosion =
       view.lastEvent?.type === 'explosion' &&
       view.lastEvent?.seq !== prev.lastEvent?.seq;

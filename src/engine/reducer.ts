@@ -807,7 +807,8 @@ function handleDrawCard(
   }
 
   // No Defuse -> BOOM!
-  const discardedHand = [...currentPlayer.hand, drawn];
+  // Discard remaining hand (keep drawn Exploding Kitten to reinsert unless match is over)
+  const discardedHand = [...currentPlayer.hand];
   const updatedPlayers = state.players.map((p, idx) =>
     idx === state.currentPlayerIndex
       ? {
@@ -845,19 +846,30 @@ function handleDrawCard(
 
   const checkedWinner = checkWinner(explodedState, now);
   if (checkedWinner.phase === 'game_over') {
-    return checkedWinner;
+    return {
+      ...checkedWinner,
+      discardPile: [...checkedWinner.discardPile, drawn],
+    };
   }
 
-  const nextIdx = getNextAlivePlayerIndex(
-    checkedWinner.players,
-    checkedWinner.currentPlayerIndex
-  );
+  // Eliminated player still places the Exploding Kitten back into the draw pile
   return {
     ...checkedWinner,
-    phase: 'playing',
-    currentPlayerIndex: nextIdx,
-    turnsRemaining: 1,
+    phase: 'resolving_defuse',
+    resolution: {
+      type: 'defuse',
+      playerId: currentPlayer.id,
+      kittenCard: drawn,
+      afterElimination: true,
+    },
     turnStartedAt: now,
+    logs: appendLog(
+      checkedWinner.logs,
+      `📍 ${formatPlayerTag(currentPlayer)} đã bị loại — đang chọn vị trí đặt lại Mèo Nổ vào chồng bài rút...`,
+      'danger',
+      now,
+      checkedWinner.eventSeq
+    ),
   };
 }
 
@@ -1340,24 +1352,80 @@ export function applyAction(
       nextDrawPile.splice(insertIndex, 0, card);
 
       const player = state.players.find((p) => p.id === action.playerId);
-      const actionVerb =
-        state.resolution.type === 'defuse'
-          ? 'nhét lại Mèo Nổ'
-          : 'chôn lá bài vừa rút';
+      const isDefuseInsert = state.resolution.type === 'defuse';
+      const isAfterElimination =
+        state.resolution.type === 'defuse' &&
+        Boolean(state.resolution.afterElimination);
 
+      if (isDefuseInsert) {
+        const humanPos = insertIndex + 1;
+        const deckSize = nextDrawPile.length;
+        const posHint =
+          insertIndex === 0
+            ? ' (trên cùng)'
+            : insertIndex === deckSize - 1
+              ? ' (dưới cùng)'
+              : '';
+        const detail = `vị trí #${humanPos}/${deckSize}${posHint}`;
+        const ev = emitEvent(state, {
+          type: 'ek_placed',
+          actorId: action.playerId,
+          detail,
+        });
+
+        // Public announcement: if placed on top (#1), everyone knows the top card is an Exploding Kitten
+        const nextKnowledge: Record<string, PrivatePlayerKnowledge> = {};
+        if (insertIndex === 0) {
+          for (const p of state.players) {
+            nextKnowledge[p.id] = { knownTopCards: ['exploding_kitten'] };
+          }
+        }
+
+        const logMsg = isAfterElimination
+          ? `💣 ${formatPlayerTag(player)} (đã bị loại) đã đặt lại Mèo Nổ vào ${detail}!`
+          : `💣 ${formatPlayerTag(player)} đã đặt lại Mèo Nổ vào ${detail}!`;
+
+        const baseAfterInsert: GameState = {
+          ...state,
+          drawPile: nextDrawPile,
+          privateKnowledge: nextKnowledge,
+          ...ev,
+          logs: appendLog(state.logs, logMsg, 'danger', now, ev.eventSeq),
+        };
+
+        if (isAfterElimination) {
+          const nextIdx = getNextAlivePlayerIndex(
+            baseAfterInsert.players,
+            baseAfterInsert.currentPlayerIndex
+          );
+          return {
+            ...baseAfterInsert,
+            phase: 'playing',
+            currentPlayerIndex: nextIdx,
+            turnsRemaining: 1,
+            resolution: null,
+            pendingAction: null,
+            turnStartedAt: now,
+          };
+        }
+
+        return advanceTurn(baseAfterInsert, now);
+      }
+
+      // Bury stays secret
       const nextKnowledge =
         insertIndex === 0
           ? invalidateTopKnowledge(action.playerId, [card.type])
           : invalidateTopKnowledge();
 
-      const nextState = advanceTurn(
+      return advanceTurn(
         {
           ...state,
           drawPile: nextDrawPile,
           privateKnowledge: nextKnowledge,
           logs: appendLog(
             state.logs,
-            `📍 ${formatPlayerTag(player)} đã ${actionVerb} bí mật vào chồng bài rút.`,
+            `📍 ${formatPlayerTag(player)} đã chôn lá bài vừa rút bí mật vào chồng bài rút.`,
             'info',
             now,
             state.eventSeq
@@ -1365,8 +1433,6 @@ export function applyAction(
         },
         now
       );
-
-      return nextState;
     }
 
     case 'CONFIRM_SEE_FUTURE': {

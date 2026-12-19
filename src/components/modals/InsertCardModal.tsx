@@ -5,6 +5,7 @@ import { CardView } from '../CardView';
 
 interface InsertCardModalProps {
   mode: 'defuse' | 'bury';
+  afterElimination?: boolean;
   card: CardInstance;
   drawPileCount: number;
   onConfirm: (position: number | 'random') => void;
@@ -12,6 +13,7 @@ interface InsertCardModalProps {
 
 export const InsertCardModal: React.FC<InsertCardModalProps> = ({
   mode,
+  afterElimination = false,
   card,
   drawPileCount,
   onConfirm,
@@ -20,6 +22,7 @@ export const InsertCardModal: React.FC<InsertCardModalProps> = ({
   const [humanPos, setHumanPos] = useState<number>(1);
 
   const isDefuse = mode === 'defuse';
+  const isEliminated = isDefuse && afterElimination;
 
   const quickSlots: Array<{ label: string; pos: number }> = [
     { label: 'Trên cùng (#1)', pos: 0 },
@@ -32,8 +35,19 @@ export const InsertCardModal: React.FC<InsertCardModalProps> = ({
     <div className="fixed inset-0 z-50 bg-[#1A0707]/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
       <div className="w-full max-w-md rounded-[14px] bg-[#2A1111] border-2 border-[#E63946] shadow-[0_0_28px_rgba(230,57,70,0.4)] p-4 sm:p-6 space-y-4 animate-card-pop max-h-[92dvh] overflow-y-auto thin-scroll text-[#FFF8F0]">
         <div className="text-center space-y-1">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#38B000]/20 text-[#38B000] border border-[#38B000]/50 text-xs font-extrabold uppercase">
-            {isDefuse ? (
+          <div
+            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold uppercase border ${
+              isEliminated
+                ? 'bg-[#E63946]/25 text-[#FFB4A2] border-[#E63946]/70'
+                : 'bg-[#38B000]/20 text-[#38B000] border-[#38B000]/50'
+            }`}
+          >
+            {isEliminated ? (
+              <>
+                <Bomb className="w-3.5 h-3.5" />
+                BẠN ĐÃ BỊ LOẠI!
+              </>
+            ) : isDefuse ? (
               <>
                 <Bomb className="w-3.5 h-3.5" />
                 GỠ BOM THÀNH CÔNG!
@@ -43,16 +57,20 @@ export const InsertCardModal: React.FC<InsertCardModalProps> = ({
             )}
           </div>
           <h3 className="font-display text-2xl font-extrabold uppercase tracking-wide text-[#FFB732]">
-            {isDefuse
-              ? 'Nhét lại Mèo Nổ vào chồng bài'
-              : 'Xem bí mật & Chôn lại lá bài'}
+            {isEliminated
+              ? 'Đặt lại Mèo Nổ vào chồng bài'
+              : isDefuse
+                ? 'Đặt lại Mèo Nổ vào chồng bài'
+                : 'Xem bí mật & Chôn lại lá bài'}
           </h3>
           <p className="text-xs text-[#D4B2A7]">
-            {isDefuse
-              ? 'Chọn vị trí bí mật để giấu Mèo Nổ (vị trí 1 = người kế tiếp rút trúng ngay!).'
-              : card.type === 'exploding_kitten'
-                ? 'Hú hồn! Bạn rút trúng Mèo Nổ bằng Chôn Bài nên KHÔNG NỔ — chọn chỗ giấu nó đi!'
-                : 'Chọn vị trí muốn đặt lá bài này trở lại chồng bài rút.'}
+            {isEliminated
+              ? 'Bạn không có Gỡ Bom và đã nổ tung! Hãy chọn vị trí đặt lại lá Mèo Nổ — cả bàn sẽ nhận thông báo thứ tự bạn đặt.'
+              : isDefuse
+                ? 'Chọn vị trí đặt lại Mèo Nổ — toàn bộ người chơi sẽ nhận thông báo thứ tự bạn đặt (vị trí 1 = trên cùng!).'
+                : card.type === 'exploding_kitten'
+                  ? 'Hú hồn! Bạn rút trúng Mèo Nổ bằng Chôn Bài nên KHÔNG NỔ — chọn chỗ giấu nó đi!'
+                  : 'Chọn vị trí muốn đặt lá bài này trở lại chồng bài rút.'}
           </p>
         </div>
 

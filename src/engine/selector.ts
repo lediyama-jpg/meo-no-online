@@ -1,4 +1,4 @@
-import { canPlayerAlterNow, canPlayerNope, getAlivePlayers } from './rules';
+import { canPlayerAlterNow, canPlayerNope } from './rules';
 import {
   CardInstance,
   GameEvent,
@@ -67,6 +67,7 @@ function maskResolution(
             type: 'defuse',
             playerId: resolution.playerId,
             kittenCard: { id: 'hidden', type: 'exploding_kitten' },
+            ...(resolution.afterElimination ? { afterElimination: true } : {}),
           };
 
     case 'bury':
@@ -123,7 +124,6 @@ function maskResolution(
  */
 export function getPlayerView(state: GameState, viewerId: string): PlayerView {
   const currentPlayer = state.players[state.currentPlayerIndex];
-  const aliveCount = getAlivePlayers(state.players).length;
 
   const viewer = state.players.find((p) => p.id === viewerId);
 
@@ -147,7 +147,9 @@ export function getPlayerView(state: GameState, viewerId: string): PlayerView {
     })),
     drawPileCount: state.drawPile.length,
     explodingKittensLeft:
-      state.phase === 'lobby' ? 0 : Math.max(0, aliveCount - 1),
+      state.phase === 'lobby'
+        ? 0
+        : state.drawPile.filter((c) => c.type === 'exploding_kitten').length,
     topDiscard:
       state.discardPile.length > 0
         ? state.discardPile[state.discardPile.length - 1]

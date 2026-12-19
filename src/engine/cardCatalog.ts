@@ -32,7 +32,7 @@ export const CARD_CATALOG: Record<CardType, CardMeta> = {
     isNopeable: false,
     needsTarget: false,
     descriptionVi:
-      'Tự động cứu bạn khi rút trúng Mèo Nổ và cho phép nhét Mèo Nổ lại vào bất kỳ vị trí nào trong chồng bài rút.',
+      'Tự động cứu bạn khi rút trúng Mèo Nổ và cho phép đặt Mèo Nổ lại vào chồng bài rút (cả bàn sẽ được thông báo thứ tự đặt).',
     gradientClass: 'from-emerald-500 via-teal-600 to-green-700',
     borderClass: 'border-emerald-300/80',
     badgeClass: 'bg-emerald-950/80 text-emerald-200 border-emerald-400/40',

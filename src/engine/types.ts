@@ -105,7 +105,12 @@ export interface PendingAction {
 }
 
 export type ResolutionState =
-  | { type: 'defuse'; playerId: string; kittenCard: CardInstance }
+  | {
+      type: 'defuse';
+      playerId: string;
+      kittenCard: CardInstance;
+      afterElimination?: boolean;
+    }
   | { type: 'bury'; playerId: string; drawnCard: CardInstance }
   | { type: 'see_future'; playerId: string; cards: CardInstance[] }
   | { type: 'alter_future'; playerId: string; cards: CardInstance[] }
@@ -137,6 +142,7 @@ export interface GameEvent {
   type:
     | 'explosion'
     | 'defused'
+    | 'ek_placed'
     | 'noped'
     | 'yup'
     | 'stolen'

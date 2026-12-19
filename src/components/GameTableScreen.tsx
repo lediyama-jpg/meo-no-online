@@ -231,7 +231,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   const [bannerToast, setBannerToast] = useState<{
     id: number;
     text: string;
-    tone: 'explosion' | 'defused';
+    tone: 'explosion' | 'defused' | 'ek_placed';
   } | null>(null);
 
   // Auto-cancel arrow targeting cleanly on timeout, turn end, or phase interrupt (e.g. Alter NOW / Explosion)
@@ -267,19 +267,26 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   useEffect(() => {
     const ev = view.lastEvent;
     if (!ev) return;
-    if (ev.type === 'explosion' || ev.type === 'defused') {
+    if (
+      ev.type === 'explosion' ||
+      ev.type === 'defused' ||
+      ev.type === 'ek_placed'
+    ) {
       const actor = view.players.find((p) => p.id === ev.actorId);
+      const durationMs = ev.type === 'ek_placed' ? 4500 : 2400;
       setBannerToast({
         id: ev.seq,
         text:
           ev.type === 'explosion'
             ? `💥 BÙM! ${actor?.name ?? 'Người chơi'} đã NỔ tung!`
-            : `🛡️ ${actor?.name ?? 'Người chơi'} đã GỠ BOM thành công!`,
+            : ev.type === 'defused'
+              ? `🛡️ ${actor?.name ?? 'Người chơi'} đã GỠ BOM thành công!`
+              : `📍 ${actor?.name ?? 'Người chơi'} đã đặt Mèo Nổ vào ${ev.detail ?? 'chồng bài'}!`,
         tone: ev.type,
       });
       const t = window.setTimeout(() => {
         setBannerToast((curr) => (curr?.id === ev.seq ? null : curr));
-      }, 2400);
+      }, durationMs);
       return () => window.clearTimeout(t);
     }
   }, [view.lastEvent, view.players]);
@@ -381,7 +388,9 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   ) {
     if (res.type === 'defuse') {
       const p = view.players.find((x) => x.id === res.playerId);
-      botModalNotice = `${p?.name ?? 'Bot'} đang chọn chỗ nhét Mèo Nổ...`;
+      botModalNotice = res.afterElimination
+        ? `💥 ${p?.name ?? 'Người chơi'} đã bị loại — đang đặt lại Mèo Nổ...`
+        : `${p?.name ?? 'Bot'} đang chọn chỗ nhét Mèo Nổ...`;
     } else if (res.type === 'bury') {
       const p = view.players.find((x) => x.id === res.playerId);
       botModalNotice = `${p?.name ?? 'Bot'} đang chôn lá bài...`;
@@ -587,7 +596,9 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             className={`px-4 py-2 rounded-[12px] border-2 text-center font-display font-extrabold uppercase tracking-wide text-sm sm:text-lg shadow-2xl animate-explode-burst ${
               bannerToast.tone === 'explosion'
                 ? 'bg-[#2A1111]/95 border-[#E63946] text-[#FFF8F0]'
-                : 'bg-[#122619]/95 border-[#38B000] text-[#FFF8F0]'
+                : bannerToast.tone === 'ek_placed'
+                  ? 'bg-[#2B1508]/95 border-[#FFB732] text-[#FFE066]'
+                  : 'bg-[#122619]/95 border-[#38B000] text-[#FFF8F0]'
             }`}
           >
             {bannerToast.text}
@@ -929,6 +940,9 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         (res.type === 'defuse' || res.type === 'bury') && (
           <InsertCardModal
             mode={res.type}
+            afterElimination={
+              res.type === 'defuse' ? Boolean(res.afterElimination) : false
+            }
             card={res.type === 'defuse' ? res.kittenCard : res.drawnCard}
             drawPileCount={view.drawPileCount}
             onConfirm={onConfirmInsertCard}

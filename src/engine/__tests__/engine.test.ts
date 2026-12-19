@@ -677,9 +677,10 @@ describe('Core Card Mechanics & Edge Cases', () => {
       ],
     });
 
-    // P1 draws EK -> Defuses and inserts at top (index 0)
+    // P1 draws EK -> Defuses and inserts at top (index 0) -> publicly announced!
     state = applyAction(state, { type: 'DRAW_CARD', playerId: 'p1' });
     expect(state.phase).toBe('resolving_defuse');
+    expect(getPlayerView(state, 'p2').explodingKittensLeft).toBe(1);
     state = applyAction(state, {
       type: 'CONFIRM_INSERT_CARD',
       playerId: 'p1',
@@ -687,12 +688,94 @@ describe('Core Card Mechanics & Edge Cases', () => {
     });
     expect(state.phase).toBe('playing');
     expect(state.currentPlayerIndex).toBe(1);
+    expect(state.lastEvent?.type).toBe('ek_placed');
+    expect(state.lastEvent?.detail).toContain('#1/2');
+    expect(state.logs[state.logs.length - 1].message).toContain('#1/2');
+    expect(state.privateKnowledge['p2']?.knownTopCards).toEqual([
+      'exploding_kitten',
+    ]);
+    expect(getPlayerView(state, 'p2').explodingKittensLeft).toBe(2);
 
-    // P2 draws EK with no Defuse -> Explodes -> P1 wins!
+    // P2 draws EK with no Defuse (only 1 alive left) -> Explodes -> P1 wins immediately!
     state = applyAction(state, { type: 'DRAW_CARD', playerId: 'p2' });
     expect(state.players[1].isAlive).toBe(false);
     expect(state.phase).toBe('game_over');
     expect(state.winnerId).toBe('p1');
+  });
+
+  it('lets an eliminated player reinsert Exploding Kitten in 3+ player match, announces position, and advances turn cleanly', () => {
+    let state = makeCustomState({
+      currentPlayerIndex: 1,
+      turnsRemaining: 3, // Stacked attacks on P2
+      drawPile: [
+        c('ek1', 'exploding_kitten'),
+        c('s1', 'skip'),
+        c('s2', 'favor'),
+        c('ek2', 'exploding_kitten'),
+      ],
+      players: [
+        { ...makePlayers(1)[0], id: 'p1', hand: [c('t1', 'taco_cat')] },
+        { ...makePlayers(1)[0], id: 'p2', hand: [c('t2', 'taco_cat')] }, // No defuse!
+        { ...makePlayers(1)[0], id: 'p3', hand: [c('t3', 'taco_cat')] },
+      ],
+    });
+
+    // P2 explodes -> eliminated, enters resolving_defuse with afterElimination: true
+    state = applyAction(state, { type: 'DRAW_CARD', playerId: 'p2' });
+    expect(state.players[1].isAlive).toBe(false);
+    expect(state.players[1].hand).toEqual([]);
+    expect(state.phase).toBe('resolving_defuse');
+    expect(state.resolution).toEqual({
+      type: 'defuse',
+      playerId: 'p2',
+      kittenCard: c('ek1', 'exploding_kitten'),
+      afterElimination: true,
+    });
+
+    // Other players see afterElimination flag without leaking kittenCard.id,
+    // and bomb count reflects EKs currently inside drawPile (1 while ek1 is being placed)
+    const p1View = getPlayerView(state, 'p1');
+    expect(p1View.explodingKittensLeft).toBe(1);
+    expect(
+      p1View.resolution?.type === 'defuse' ? p1View.resolution.afterElimination : false
+    ).toBe(true);
+    expect(
+      p1View.resolution?.type === 'defuse' ? p1View.resolution.kittenCard.id : ''
+    ).toBe('hidden');
+
+    // P2 places EK back at position 1 (#2/4) -> announced publicly & turn moves to P3 with 1 turn!
+    state = applyAction(state, {
+      type: 'CONFIRM_INSERT_CARD',
+      playerId: 'p2',
+      position: 1,
+    });
+    expect(state.phase).toBe('playing');
+    expect(state.currentPlayerIndex).toBe(2); // Advances to P3 even though P2 had turnsRemaining=3
+    expect(state.turnsRemaining).toBe(1);
+    expect(state.drawPile.map((x) => x.id)).toEqual(['s1', 'ek1', 's2', 'ek2']);
+    expect(state.lastEvent?.type).toBe('ek_placed');
+    expect(state.lastEvent?.detail).toContain('#2/4');
+    expect(state.logs[state.logs.length - 1].message).toContain('#2/4');
+    expect(getPlayerView(state, 'p1').explodingKittensLeft).toBe(2);
+
+    // Timeout while another eliminated player is placing EK still resolves safely
+    let state2 = makeCustomState({
+      currentPlayerIndex: 0,
+      drawPile: [c('ekA', 'exploding_kitten'), c('skA', 'skip'), c('ekB', 'exploding_kitten')],
+      players: [
+        { ...makePlayers(1)[0], id: 'p1', hand: [] },
+        { ...makePlayers(1)[0], id: 'p2', hand: [] },
+        { ...makePlayers(1)[0], id: 'p3', hand: [] },
+      ],
+    });
+    state2 = applyAction(state2, { type: 'DRAW_CARD', playerId: 'p1' });
+    expect(state2.phase).toBe('resolving_defuse');
+    state2 = applyAction(state2, { type: 'HANDLE_TIMEOUT' }, 5000, seededRng(3));
+    expect(state2.phase).toBe('playing');
+    expect(state2.currentPlayerIndex).toBe(1);
+    expect(state2.turnsRemaining).toBe(1);
+    expect(state2.drawPile).toHaveLength(3);
+    expect(state2.lastEvent?.type).toBe('ek_placed');
   });
 
   it('handles Nope cancellation, Yup! chain, Nope x3, and concurrent stale Nope guard', () => {
