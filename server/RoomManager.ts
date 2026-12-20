@@ -16,6 +16,7 @@ import {
   RoomSessionAck,
   RoomStatePayload,
   SimpleAck,
+  StealHoverPayload,
 } from './protocol';
 
 interface ManagedRoom {
@@ -27,6 +28,7 @@ interface ManagedRoom {
   botNextActAt: number;
   nopeWaitKey: string;
   botScheduleKey: string;
+  stealHover: StealHoverPayload | null;
   tickTimer: ReturnType<typeof setInterval> | null;
   gcTimer: ReturnType<typeof setTimeout> | null;
 }
@@ -77,13 +79,22 @@ export class RoomManager {
     socketId: string,
     payload: RoomStatePayload
   ) => void;
+  private emitStealHover: (
+    socketId: string,
+    payload: StealHoverPayload | null
+  ) => void;
   private options: RoomManagerOptions;
 
   constructor(
     emitToSocket: (socketId: string, payload: RoomStatePayload) => void,
-    options: RoomManagerOptions = {}
+    options: RoomManagerOptions = {},
+    emitStealHover: (
+      socketId: string,
+      payload: StealHoverPayload | null
+    ) => void = () => {}
   ) {
     this.emitToSocket = emitToSocket;
+    this.emitStealHover = emitStealHover;
     this.options = options;
   }
 
@@ -105,6 +116,10 @@ export class RoomManager {
 
   private broadcastRoom(room: ManagedRoom): void {
     const serverNow = Date.now();
+    if (room.state.phase !== 'resolving_combo2_steal' && room.stealHover) {
+      room.stealHover = null;
+      this.broadcastStealHover(room, null);
+    }
     for (const p of room.state.players) {
       if (p.isBot) continue;
       const socketId = room.playerToSocket.get(p.id);
@@ -114,6 +129,55 @@ export class RoomManager {
         serverNow,
       });
     }
+  }
+
+  private broadcastStealHover(
+    room: ManagedRoom,
+    payload: StealHoverPayload | null
+  ): void {
+    for (const p of room.state.players) {
+      if (p.isBot) continue;
+      const socketId = room.playerToSocket.get(p.id);
+      if (!socketId) continue;
+      this.emitStealHover(socketId, payload);
+    }
+  }
+
+  handleStealHover(socketId: string, rawIndex: number | null): void {
+    const session = this.socketToSession.get(socketId);
+    if (!session) return;
+    const room = this.rooms.get(session.roomCode);
+    if (!room) return;
+    const res = room.state.resolution;
+    if (
+      room.state.phase !== 'resolving_combo2_steal' ||
+      res?.type !== 'combo2_steal' ||
+      res.actorId !== session.playerId
+    ) {
+      return;
+    }
+    let cardIndex: number | null = null;
+    if (typeof rawIndex === 'number' && Number.isFinite(rawIndex)) {
+      const clamped = Math.floor(rawIndex);
+      if (clamped >= 0 && clamped < res.targetCardCount) {
+        cardIndex = clamped;
+      }
+    }
+    if (
+      room.stealHover &&
+      room.stealHover.actorId === res.actorId &&
+      room.stealHover.targetId === res.targetId &&
+      room.stealHover.cardIndex === cardIndex
+    ) {
+      return;
+    }
+    const payload: StealHoverPayload = {
+      actorId: res.actorId,
+      targetId: res.targetId,
+      cardIndex,
+    };
+    room.stealHover = payload;
+    this.broadcastStealHover(room, payload);
   }
 
   private clearRoomTimers(room: ManagedRoom): void {
@@ -345,7 +409,8 @@ export class RoomManager {
         const key = this.getBotTurnKey(state);
         if (room.botScheduleKey !== key) {
           room.botScheduleKey = key;
-          room.botNextActAt = now + 700;
+          room.botNextActAt =
+            now + (state.resolution.type === 'combo2_steal' ? 1350 : 700);
         }
         if (now >= room.botNextActAt) {
           const act = decideBotModalAction(state, owner.id);
@@ -388,6 +453,7 @@ export class RoomManager {
       botNextActAt: 0,
       nopeWaitKey: '',
       botScheduleKey: '',
+      stealHover: null,
       tickTimer: null,
       gcTimer: null,
     };
@@ -547,6 +613,15 @@ export class RoomManager {
       },
       Date.now()
     );
+
+    if (
+      room.state.phase === 'resolving_combo2_steal' &&
+      room.state.resolution?.type === 'combo2_steal' &&
+      room.state.resolution.actorId === session.playerId
+    ) {
+      room.stealHover = null;
+      this.broadcastStealHover(room, null);
+    }
 
     this.scheduleGcIfAllDisconnected(room);
     this.broadcastRoom(room);

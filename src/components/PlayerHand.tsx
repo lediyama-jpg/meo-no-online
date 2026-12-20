@@ -7,7 +7,6 @@ import {
   Info,
   Layers,
   Play,
-  ShieldAlert,
   Swords,
   X,
 } from 'lucide-react';
@@ -44,6 +43,7 @@ interface PlayerHandProps {
   turnSecondsLeft: number | null;
   isTargetingActive: boolean;
   targetingCardIds?: string[];
+  stagedComboCardIds?: string[];
   onPlayCards: (cardIds: string[]) => void;
   onStartTargeting: (
     mode: 'attack' | 'favor' | 'combo2' | 'combo3',
@@ -60,6 +60,7 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
   turnSecondsLeft,
   isTargetingActive,
   targetingCardIds = [],
+  stagedComboCardIds = [],
   onPlayCards,
   onStartTargeting,
   onConfirmGiveCard,
@@ -161,6 +162,7 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
       : null;
 
   const isCardEligibleForInlineMode = (card: CardInstance): boolean => {
+    if (stagedComboCardIds.includes(card.id)) return false;
     if (inlineGiveMode) return true;
     if (isNopeInlineActive) return card.type === 'nope';
     if (isTargetingActive) return false;
@@ -483,11 +485,6 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
       ? view.players.find((p) => p.id === res.actorId)?.name
       : undefined;
 
-  const combo2ThiefName =
-    res?.type === 'combo2_steal'
-      ? view.players.find((p) => p.id === res.actorId)?.name
-      : undefined;
-
   const selectedGiveCard = inlineGiveMode ? selectedCards[0] : undefined;
   const isHighZ = inlineGiveMode !== null || isNopeInlineActive;
 
@@ -637,15 +634,7 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
           </div>
         )}
 
-        {/* Priority 2: Victim Warning when someone is Combo 2 picking from your hand */}
-        {isBeingStolenFrom && (
-          <div className="pointer-events-auto mb-2 max-w-[92vw] px-3.5 py-1.5 rounded-full bg-[#2A0B0B]/95 border-2 border-[#E63946] shadow-lg text-xs sm:text-sm font-bold text-[#FFE066] flex items-center gap-1.5 animate-pulse">
-            <ShieldAlert className="w-4 h-4 text-[#E63946] shrink-0" />
-            <span>
-              {combo2ThiefName ?? 'Đối thủ'} đang chọn 1 lá bài từ tay của bạn...
-            </span>
-          </div>
-        )}
+        {/* Priority 2: Victim notice is shown on the TabletopStealFan pill */}
 
         {/* Priority 3: Inline Nope / Alter NOW / Selected Card Tooltip Pill */}
         {!inlineGiveMode &&
@@ -793,7 +782,9 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
                   const arcY = t * t * maxArcDropPx;
                   fanAngleByIdRef.current[card.id] = fanAngle;
                   const isLiftedOut =
-                    inspect?.cardId === card.id || ghostIds.includes(card.id);
+                    inspect?.cardId === card.id ||
+                    ghostIds.includes(card.id) ||
+                    stagedComboCardIds.includes(card.id);
 
                   return (
                     <div
@@ -866,7 +857,8 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
             !view.canViewerPlay ||
             anim.isDealing ||
             Boolean(inlineGiveMode) ||
-            isTargetingActive
+            isTargetingActive ||
+            stagedComboCardIds.length > 0
           }
           onClick={() => {
             setSelectedIds([]);
@@ -884,7 +876,8 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
             !playActionInfo.canPlay ||
             anim.isDealing ||
             Boolean(inlineGiveMode) ||
-            isTargetingActive
+            isTargetingActive ||
+            stagedComboCardIds.length > 0
           }
           onClick={handlePlayClick}
           className="btn-play-glow inline-flex items-center gap-1.5 px-3.5 sm:px-5 py-2 sm:py-2.5 rounded-xl text-[#240705] font-display font-extrabold uppercase tracking-wider text-sm sm:text-lg cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"

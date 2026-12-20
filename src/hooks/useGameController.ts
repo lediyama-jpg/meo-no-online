@@ -8,6 +8,7 @@ import {
   RoomSettings,
 } from '../engine';
 import { ConnectionStatus, gameSocket } from '../network/socketClient';
+import type { StealHoverPayload } from '../../server/protocol';
 import {
   clearInviteCodeFromUrl,
   clearRoomSession,
@@ -81,6 +82,7 @@ export function useGameController() {
   const [activeEmotes, setActiveEmotes] = useState<Record<string, EmoteBubble>>(
     {}
   );
+  const [stealHover, setStealHover] = useState<StealHoverPayload | null>(null);
 
   const profileRef = useRef(profile);
   profileRef.current = profile;
@@ -152,6 +154,10 @@ export function useGameController() {
     capturePreActionRects,
     capturePreActionAnchor,
     triggerTimerWarning,
+    markCardsPreStaged,
+    unmarkCardsPreStaged,
+    flyComboToDiscard,
+    flyComboBackToHand,
   } = useAnimationSystem(activeView, handleDealingComplete);
 
   const animRef = useRef(anim);
@@ -221,7 +227,12 @@ export function useGameController() {
     const offClosed = gameSocket.onClosed(({ reason }) => {
       clearRoomSession(true);
       setServerView(null);
+      setStealHover(null);
       setRoomError(reason);
+    });
+
+    const offStealHover = gameSocket.onStealHover((payload) => {
+      setStealHover(payload);
     });
 
     return () => {
@@ -229,13 +240,21 @@ export function useGameController() {
       offState();
       offError();
       offClosed();
+      offStealHover();
     };
   }, []);
 
-  // Reset event tracker on room change
+  // Reset event tracker & ephemeral hover highlight on room change or phase exit
   useEffect(() => {
     lastHandledEventSeqRef.current = activeView.lastEvent?.seq ?? 0;
+    setStealHover(null);
   }, [activeView.roomCode]);
+
+  useEffect(() => {
+    if (activeView.phase !== 'resolving_combo2_steal') {
+      setStealHover(null);
+    }
+  }, [activeView.phase]);
 
   // Trigger audio + floating emotes when game events arrive from server
   useEffect(() => {
@@ -517,21 +536,32 @@ export function useGameController() {
         soundEngine.play('click');
         void gameSocket.sendAction({ type: 'RETURN_TO_LOBBY' });
       },
-      playCards: (
+      playCards: async (
         cardIds: string[],
         targetId?: string,
         requestedCardType?: CardType
-      ) => {
-        if (animRef.current.isDealing) return;
+      ): Promise<boolean> => {
+        if (animRef.current.isDealing) return false;
         capturePreActionRects(cardIds);
         soundEngine.play('play');
-        void gameSocket.sendAction({
+        const res = await gameSocket.sendAction({
           type: 'PLAY_CARDS',
           cardIds,
           targetId,
           requestedCardType,
         });
+        if (!res.ok) {
+          unmarkCardsPreStaged(cardIds);
+        }
+        return res.ok;
       },
+      sendStealHover: (cardIndex: number | null) => {
+        gameSocket.emitStealHover(cardIndex);
+      },
+      markCardsPreStaged,
+      unmarkCardsPreStaged,
+      flyComboToDiscard,
+      flyComboBackToHand,
       drawCard: () => {
         if (animRef.current.isDealing) return;
         soundEngine.play('draw');
@@ -603,6 +633,10 @@ export function useGameController() {
       resumableSession,
       capturePreActionRects,
       capturePreActionAnchor,
+      markCardsPreStaged,
+      unmarkCardsPreStaged,
+      flyComboToDiscard,
+      flyComboBackToHand,
     ]
   );
 
@@ -619,6 +653,7 @@ export function useGameController() {
     isMuted,
     toggleMute,
     activeEmotes,
+    stealHover,
     actions,
   };
 }

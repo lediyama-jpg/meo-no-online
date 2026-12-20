@@ -26,6 +26,8 @@ interface SeatNodeProps {
   isSelf?: boolean;
   targetStatus?: 'none' | 'valid' | 'invalid' | 'snapped';
   isCombo2Victim?: boolean;
+  isTargetedVictim?: boolean;
+  hideMiniFan?: boolean;
   onTargetPointerEnter?: () => void;
   onTargetPointerLeave?: () => void;
   onTargetPointerDown?: (pointerType: string) => void;
@@ -61,6 +63,8 @@ export const SeatNode: React.FC<SeatNodeProps> = ({
   isSelf = false,
   targetStatus = 'none',
   isCombo2Victim = false,
+  isTargetedVictim = false,
+  hideMiniFan = false,
   onTargetPointerEnter,
   onTargetPointerLeave,
   onTargetPointerDown,
@@ -110,7 +114,12 @@ export const SeatNode: React.FC<SeatNodeProps> = ({
   };
 
   const renderFanCluster = () => {
-    if (fanPlacement === 'none' || !player.isAlive || fanVisibleCount === 0) {
+    if (
+      fanPlacement === 'none' ||
+      hideMiniFan ||
+      !player.isAlive ||
+      fanVisibleCount === 0
+    ) {
       return null;
     }
 
@@ -179,6 +188,11 @@ export const SeatNode: React.FC<SeatNodeProps> = ({
           🎯 CHỌN
         </div>
       )}
+      {isTargetedVictim && targetStatus === 'none' && (
+        <div className="absolute -top-6 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-[#FFE066] text-[#1C0A0A] border border-[#1C0A0A] font-display font-extrabold text-[9px] sm:text-[10px] uppercase tracking-wider shadow-[0_0_12px_rgba(255,200,60,0.85)] whitespace-nowrap animate-pulse z-30">
+          🎯 MỤC TIÊU
+        </div>
+      )}
       {/* Floating Emote / Short Comic Speech Bubble */}
       {emote && (() => {
         const isShortEmoji = emote.emoji.length <= 4;
@@ -221,9 +235,11 @@ export const SeatNode: React.FC<SeatNodeProps> = ({
               ? 'ring-[4px] ring-[#FFE066] border-[#FFB732] shadow-[0_0_26px_rgba(255,183,50,0.95)]'
               : targetStatus === 'valid'
                 ? 'ring-[2px] ring-[#FFB732]/75 animate-pulse'
-                : isTurn && player.isAlive
-                  ? 'animate-active-halo border-[#FFF3B0]'
-                  : ''
+                : isTargetedVictim
+                  ? 'ring-[4px] ring-[#FFE066] border-[#FFB732] shadow-[0_0_28px_rgba(255,200,60,0.92)] animate-pulse'
+                  : isTurn && player.isAlive
+                    ? 'animate-active-halo border-[#FFF3B0]'
+                    : ''
           }`}
         >
           <AvatarView

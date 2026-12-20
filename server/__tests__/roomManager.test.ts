@@ -162,6 +162,116 @@ describe('RoomManager Unit & Security Checks', () => {
 
     mgr.dispose();
   });
+
+  it('syncs Combo 2x steal hover only from actor, exposes stolenIndex on steal, and clears hover on disconnect/resolve', () => {
+    const hoverEvents: Array<{
+      socketId: string;
+      payload: { actorId: string; targetId: string; cardIndex: number | null } | null;
+    }> = [];
+    const emitted: Record<string, unknown> = {};
+    const mgr = new RoomManager(
+      (socketId, payload) => {
+        emitted[socketId] = payload.view;
+      },
+      { enableAutomation: false, dealingGraceMsOverride: 0 },
+      (socketId, payload) => {
+        hoverEvents.push({ socketId, payload });
+      }
+    );
+
+    const c1 = mgr.createRoom('s1', 'An', '/avatars/avatar_01.webp');
+    if (!c1.ok) throw new Error('create failed');
+    const j2 = mgr.joinRoom('s2', c1.roomCode, 'Bình', '/avatars/avatar_02.webp');
+    if (!j2.ok) throw new Error('join failed');
+    const j3 = mgr.joinRoom('s3', c1.roomCode, 'Chi', '/avatars/avatar_03.webp');
+    if (!j3.ok) throw new Error('join 3 failed');
+
+    mgr.handleClientAction('s1', {
+      type: 'UPDATE_SETTINGS',
+      settings: { enableNope: false },
+    });
+    mgr.handleClientAction('s1', { type: 'START_GAME' });
+
+    const state = mgr.getRoomState(c1.roomCode)!;
+    const actorIdx = state.currentPlayerIndex;
+    const victimIdx = (actorIdx + 1) % 3;
+    const actor = state.players[actorIdx];
+    const victim = state.players[victimIdx];
+    const idToSocket: Record<string, string> = {
+      [c1.playerId]: 's1',
+      [j2.playerId]: 's2',
+      [j3.playerId]: 's3',
+    };
+    const actorSock = idToSocket[actor.id];
+    const victimSock = idToSocket[victim.id];
+
+    actor.hand.push(
+      { id: 'cat_a', type: 'taco_cat' },
+      { id: 'cat_b', type: 'taco_cat' }
+    );
+    const victimTargetCardId = victim.hand[2]?.id;
+
+    // Actor plays Combo 2x targeting victim
+    const playAck = mgr.handleClientAction(actorSock, {
+      type: 'PLAY_CARDS',
+      cardIds: ['cat_a', 'cat_b'],
+      targetId: victim.id,
+    });
+    expect(playAck.ok).toBe(true);
+    expect(mgr.getRoomState(c1.roomCode)!.phase).toBe('resolving_combo2_steal');
+
+    // Victim trying to forge hover is ignored
+    hoverEvents.length = 0;
+    mgr.handleStealHover(victimSock, 1);
+    expect(hoverEvents).toHaveLength(0);
+
+    // Actor hovering card index 2 broadcasts strictly index-only payload to all 3 players
+    mgr.handleStealHover(actorSock, 2);
+    expect(hoverEvents).toHaveLength(3);
+    for (const ev of hoverEvents) {
+      expect(ev.payload).toEqual({
+        actorId: actor.id,
+        targetId: victim.id,
+        cardIndex: 2,
+      });
+    }
+
+    // Confirming steal emits stolenIndex = 2, clears hover, and transfers exact card
+    hoverEvents.length = 0;
+    const stealAck = mgr.handleClientAction(actorSock, {
+      type: 'CONFIRM_STEAL_CARD',
+      cardIndex: 2,
+    });
+    expect(stealAck.ok).toBe(true);
+    const finalState = mgr.getRoomState(c1.roomCode)!;
+    expect(finalState.phase).toBe('playing');
+    expect(finalState.lastEvent?.type).toBe('stolen');
+    expect(finalState.lastEvent?.stolenIndex).toBe(2);
+    expect(actor.hand.length >= 1).toBe(true);
+    expect(
+      finalState.players[actorIdx].hand.some((c) => c.id === victimTargetCardId)
+    ).toBe(true);
+    expect(hoverEvents.some((e) => e.payload === null)).toBe(true);
+
+    // Actor disconnect mid-combo2 clears hover cleanly
+    finalState.players[actorIdx].hand.push(
+      { id: 'cat_c', type: 'beard_cat' },
+      { id: 'cat_d', type: 'beard_cat' }
+    );
+    expect(
+      mgr.handleClientAction(actorSock, {
+        type: 'PLAY_CARDS',
+        cardIds: ['cat_c', 'cat_d'],
+        targetId: victim.id,
+      }).ok
+    ).toBe(true);
+    mgr.handleStealHover(actorSock, 0);
+    hoverEvents.length = 0;
+    mgr.handleDisconnect(actorSock);
+    expect(hoverEvents.some((e) => e.payload === null)).toBe(true);
+
+    mgr.dispose();
+  });
 });
 
 describe('Socket.IO Realtime Multiplayer Integration', () => {

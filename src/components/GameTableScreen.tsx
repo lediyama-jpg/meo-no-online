@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -14,19 +14,21 @@ import {
 } from 'lucide-react';
 import { AnimationSnapshot } from '../animations';
 import { getVisibleAnchorRect } from '../animations/anchorRegistry';
+import type { RectSnapshot } from '../animations/types';
+import type { StealHoverPayload } from '../../server/protocol';
 import { QUICK_EMOTES, QUICK_REACTIONS } from '../config/cardAssets';
-import { CardType, MaskedPlayer, PlayerView } from '../engine';
+import { CardInstance, CardType, MaskedPlayer, PlayerView } from '../engine';
 import { EmoteBubble } from '../hooks/useGameController';
 import { ConnectionStatus } from '../network/socketClient';
 import { AnimationLayer } from './AnimationLayer';
 import { CardView } from './CardView';
-import { Combo2StealOverlay } from './Combo2StealOverlay';
-import { DiscardSpread } from './DiscardSpread';
+import { DiscardSpread, getDiscardCardTransform } from './DiscardSpread';
 import { InterruptBar } from './InterruptBar';
 import { MeoNoLogo } from './MeoNoLogo';
 import { PlayerHand } from './PlayerHand';
 import { RoundtableBackground } from './RoundtableBackground';
 import { FanPlacement, SeatNode } from './SeatNode';
+import { ActiveStealFanSession, TabletopStealFan } from './TabletopStealFan';
 import { TargetArrowOverlay } from './TargetArrowOverlay';
 import { ExplosionOverlay } from './modals/ExplosionOverlay';
 import { FutureModal } from './modals/FutureModal';
@@ -40,13 +42,26 @@ interface GameTableScreenProps {
   turnSecondsLeft: number | null;
   isMuted: boolean;
   activeEmotes: Record<string, EmoteBubble>;
+  stealHover: StealHoverPayload | null;
   onToggleMute: () => void;
   onOpenRules: () => void;
   onPlayCards: (
     cardIds: string[],
     targetId?: string,
     requestedCardType?: CardType
+  ) => Promise<boolean>;
+  onMarkCardsPreStaged: (cardIds: string[]) => void;
+  onFlyComboToDiscard: (
+    cards: CardInstance[],
+    landings: Array<{ rect: RectSnapshot; rotateDeg: number }>,
+    onComplete: () => void
   ) => void;
+  onFlyComboBackToHand: (
+    cards: CardInstance[],
+    fromRects: RectSnapshot[],
+    onComplete: () => void
+  ) => void;
+  onSendStealHover: (cardIndex: number | null) => void;
   onDrawCard: () => void;
   onPlayNope: (cardId: string, expectedNopeCount: number) => void;
   onPassNope: () => void;
@@ -188,9 +203,14 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   turnSecondsLeft,
   isMuted,
   activeEmotes,
+  stealHover,
   onToggleMute,
   onOpenRules,
   onPlayCards,
+  onMarkCardsPreStaged,
+  onFlyComboToDiscard,
+  onFlyComboBackToHand,
+  onSendStealHover,
   onDrawCard,
   onPlayNope,
   onPassNope,
@@ -220,6 +240,17 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     setEmoteOpen(false);
   };
 
+  // Explicit state machine for Combo 2x / 3x staging before target selection:
+  // idle -> playing_combo_cards -> selecting_target -> (canceling | submitting) -> idle
+  const [comboStage, setComboStage] = useState<{
+    phase: 'playing_combo_cards' | 'selecting_target' | 'canceling' | 'submitting';
+    mode: 'combo2' | 'combo3';
+    cards: CardInstance[];
+    cardIds: string[];
+    visibleOnTable: boolean;
+    landings: Array<{ rect: RectSnapshot; rotateDeg: number }>;
+  } | null>(null);
+
   const [targetingState, setTargetingState] = useState<{
     mode: 'attack' | 'favor' | 'combo2' | 'combo3';
     cardIds: string[];
@@ -229,18 +260,56 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     lockedTargetId: string | null;
   } | null>(null);
 
+  const comboStageRef = useRef(comboStage);
+  comboStageRef.current = comboStage;
+
   const [bannerToast, setBannerToast] = useState<{
     id: number;
     text: string;
     tone: 'explosion' | 'defused';
   } | null>(null);
 
-  // Auto-cancel arrow targeting cleanly on timeout, turn end, or phase interrupt (e.g. Alter NOW / Explosion)
+  const cancelComboStage = (withReturnFlight = true) => {
+    const curr = comboStageRef.current;
+    if (!curr || curr.phase === 'canceling') return;
+    setTargetingState(null);
+    if (!withReturnFlight) {
+      setComboStage(null);
+      return;
+    }
+    setComboStage({ ...curr, phase: 'canceling', visibleOnTable: false });
+    onFlyComboBackToHand(
+      curr.cards,
+      curr.landings.map((l) => l.rect),
+      () => setComboStage(null)
+    );
+  };
+
+  // Clear submitting staged combo cards once server confirms them in discardPile
   useEffect(() => {
-    if (targetingState && (view.phase !== 'playing' || !view.canViewerPlay)) {
+    if (!comboStage || comboStage.phase !== 'submitting') return;
+    const confirmed = comboStage.cardIds.every((id) =>
+      view.recentDiscardCards.some((c) => c.id === id)
+    );
+    if (confirmed) {
+      setComboStage(null);
+    }
+  }, [comboStage, view.recentDiscardCards]);
+
+  // Auto-cancel targeting & return staged cards cleanly on timeout, turn end, phase interrupt, or disconnect
+  useEffect(() => {
+    const lostTurnOrPhase =
+      view.phase !== 'playing' || !view.canViewerPlay || connectionStatus !== 'connected';
+    if (!lostTurnOrPhase) return;
+
+    if (targetingState) {
       setTargetingState(null);
     }
-  }, [targetingState, view.phase, view.canViewerPlay]);
+    if (comboStage && (comboStage.phase === 'playing_combo_cards' || comboStage.phase === 'selecting_target')) {
+      cancelComboStage(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetingState, comboStage?.phase, view.phase, view.canViewerPlay, connectionStatus]);
 
   // Pointer & Escape tracking while comic targeting arrow is active
   useEffect(() => {
@@ -254,7 +323,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setTargetingState(null);
+        if (comboStageRef.current) {
+          cancelComboStage(true);
+        } else {
+          setTargetingState(null);
+        }
       }
     };
     window.addEventListener('pointermove', onPointerMove);
@@ -263,6 +336,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('keydown', onKeyDown);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [Boolean(targetingState)]);
 
   useEffect(() => {
@@ -341,6 +415,70 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     mode: 'attack' | 'favor' | 'combo2' | 'combo3',
     cardIds: string[]
   ) => {
+    if (mode === 'combo2' || mode === 'combo3') {
+      if (!human || comboStageRef.current) return;
+      const cards = cardIds
+        .map((id) => human.hand.find((c) => c.id === id))
+        .filter((c): c is CardInstance => Boolean(c));
+      if (cards.length < 2) return;
+
+      const discardAnchor = getVisibleAnchorRect('discard-pile');
+      const tableCx = discardAnchor?.cx ?? window.innerWidth / 2;
+      const tableCy = discardAnchor?.cy ?? window.innerHeight * 0.44;
+      const isLg = window.innerWidth >= 1024;
+      const isSm = window.innerWidth >= 640;
+      const cardW = isLg ? 106 : isSm ? 96 : 72;
+      const cardH = isLg ? 148 : isSm ? 136 : 101;
+
+      const landings = cards.map((card, idx) => {
+        const tf = getDiscardCardTransform(card.id, idx, cards.length);
+        const cx = tableCx + tf.offsetX;
+        const cy = tableCy + tf.offsetY;
+        return {
+          rect: {
+            left: cx - cardW / 2,
+            top: cy - cardH / 2,
+            width: cardW,
+            height: cardH,
+            cx,
+            cy,
+          },
+          rotateDeg: tf.rotateDeg,
+        };
+      });
+
+      setComboStage({
+        phase: 'playing_combo_cards',
+        mode,
+        cards,
+        cardIds: cards.map((c) => c.id),
+        visibleOnTable: false,
+        landings,
+      });
+
+      const stagedIdsKey = cards.map((c) => c.id).join(',');
+      onFlyComboToDiscard(cards, landings, () => {
+        const curr = comboStageRef.current;
+        if (
+          !curr ||
+          curr.phase !== 'playing_combo_cards' ||
+          curr.cardIds.join(',') !== stagedIdsKey
+        ) {
+          return;
+        }
+        setComboStage({ ...curr, phase: 'selecting_target', visibleOnTable: true });
+        setTargetingState({
+          mode,
+          cardIds: curr.cardIds,
+          origin: { x: tableCx, y: tableCy },
+          pointer: { x: tableCx, y: Math.max(110, tableCy - 120) },
+          hoveredTargetId: null,
+          lockedTargetId: null,
+        });
+      });
+      return;
+    }
+
     const cardRect = cardIds[0]
       ? getVisibleAnchorRect(`hand-card:${cardIds[0]}`)
       : null;
@@ -363,9 +501,80 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
 
   const commitTargetPlay = (targetId: string) => {
     if (!targetingState) return;
-    onPlayCards(targetingState.cardIds, targetId);
+    const { mode, cardIds } = targetingState;
     setTargetingState(null);
+
+    if (mode === 'combo2' || mode === 'combo3') {
+      const curr = comboStageRef.current;
+      if (curr) {
+        onMarkCardsPreStaged(cardIds);
+        setComboStage({ ...curr, phase: 'submitting', visibleOnTable: true });
+      }
+      void onPlayCards(cardIds, targetId).then((ok) => {
+        if (!ok) {
+          cancelComboStage(true);
+        }
+      });
+      return;
+    }
+
+    void onPlayCards(cardIds, targetId);
   };
+
+  // Safety cleanup so submitting staged combo never stays stuck if phase changed rapidly
+  useEffect(() => {
+    if (!comboStage || comboStage.phase !== 'submitting') return;
+    if (view.phase !== 'playing') {
+      setComboStage(null);
+      return;
+    }
+    const t = window.setTimeout(() => {
+      setComboStage((curr) => (curr?.phase === 'submitting' ? null : curr));
+    }, 2500);
+    return () => window.clearTimeout(t);
+  }, [comboStage, view.phase]);
+
+  // Synchronized victim target highlight across nope_window, combo2 steal, and combo3 naming
+  const activeTargetedVictimId: string | null = (() => {
+    if (
+      view.phase === 'nope_window' &&
+      (view.pendingAction?.intent.kind === 'combo2' ||
+        view.pendingAction?.intent.kind === 'combo3') &&
+      view.pendingAction.intent.targetId
+    ) {
+      return view.pendingAction.intent.targetId;
+    }
+    if (
+      (res?.type === 'combo2_steal' || res?.type === 'combo3_name') &&
+      res.targetId
+    ) {
+      return res.targetId;
+    }
+    return null;
+  })();
+
+  const isViewerTargetedVictim = activeTargetedVictimId === view.viewerId;
+
+  const activeStealFanSession: ActiveStealFanSession | null =
+    !anim.delayModal && res?.type === 'combo2_steal'
+      ? {
+          actorId: res.actorId,
+          actorName:
+            view.players.find((p) => p.id === res.actorId)?.name ?? 'Người chơi',
+          targetId: res.targetId,
+          targetName:
+            view.players.find((p) => p.id === res.targetId)?.name ?? 'Đối thủ',
+          cardCount: res.targetCardCount,
+        }
+      : null;
+
+  const syncedStealHoverIndex =
+    activeStealFanSession &&
+    stealHover &&
+    stealHover.actorId === activeStealFanSession.actorId &&
+    stealHover.targetId === activeStealFanSession.targetId
+      ? stealHover.cardIndex
+      : null;
 
   let botModalNotice: string | null = null;
   if (
@@ -401,10 +610,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     } else if (res.type === 'potluck') {
       const p = view.players.find((x) => x.id === res.queue[0]);
       botModalNotice = `🍲 ${p?.name ?? 'Bot'} đang góp bài lên chồng rút...`;
-    } else if (res.type === 'combo2_steal' && res.targetId !== view.viewerId) {
-      const actor = view.players.find((x) => x.id === res.actorId);
-      const target = view.players.find((x) => x.id === res.targetId);
-      botModalNotice = `🐾 ${actor?.name ?? 'Bot'} đang chọn 1 lá úp của ${target?.name ?? 'đối thủ'}...`;
+    } else if (res.type === 'combo2_steal') {
+      botModalNotice = null; // Shown cleanly on the TabletopStealFan pill for all players
     } else if (res.type === 'combo3_name') {
       const actor = view.players.find((x) => x.id === res.actorId);
       botModalNotice = `🎯 ${actor?.name ?? 'Bot'} đang gọi tên lá bài muốn đòi...`;
@@ -719,6 +926,9 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                       ? [view.topDiscard]
                       : []
                 }
+                stagedComboCards={
+                  comboStage?.visibleOnTable ? comboStage.cards : []
+                }
               />
             </div>
 
@@ -738,8 +948,17 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           className={`fixed inset-0 pointer-events-none transition-opacity ${
             isInlineGiveActive
               ? 'z-[26] bg-[#120303]/56'
-              : 'z-[24] bg-[#120303]/52'
+              : 'z-[24] bg-[#120303]/38'
           }`}
+        />
+      )}
+
+      {/* Soft Pulsing Golden Inset Screen Border for Targeted Victim (NEVER blocks Nope/clicks) */}
+      {isViewerTargetedVictim && (
+        <div
+          aria-hidden="true"
+          data-testid="victim-screen-glow"
+          className="fixed inset-0 pointer-events-none z-[39] target-screen-gold-border"
         />
       )}
 
@@ -766,6 +985,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 : 'valid';
           const isCombo2Victim =
             res?.type === 'combo2_steal' && res.targetId === opp.id;
+          const isTargetedVictim = activeTargetedVictimId === opp.id;
+          const hideMiniFan = activeStealFanSession?.targetId === opp.id;
 
           return (
             <div
@@ -785,6 +1006,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 compact={opponents.length >= 6}
                 targetStatus={targetStatus}
                 isCombo2Victim={isCombo2Victim}
+                isTargetedVictim={isTargetedVictim}
+                hideMiniFan={hideMiniFan}
                 onTargetPointerEnter={() =>
                   setTargetingState((curr) =>
                     curr ? { ...curr, hoveredTargetId: opp.id } : null
@@ -826,6 +1049,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             turnsRemaining={view.turnsRemaining}
             emote={activeEmotes[human.id]}
             isSelf
+            isTargetedVictim={isViewerTargetedVictim}
             fanPlacement="none"
           />
         </div>
@@ -846,7 +1070,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         turnSecondsLeft={turnSecondsLeft}
         isTargetingActive={Boolean(targetingState)}
         targetingCardIds={targetingState?.cardIds}
-        onPlayCards={(ids) => onPlayCards(ids)}
+        stagedComboCardIds={comboStage?.cardIds ?? []}
+        onPlayCards={(ids) => {
+          void onPlayCards(ids);
+        }}
         onStartTargeting={handleStartTargeting}
         onConfirmGiveCard={onConfirmGiveCard}
         onPlayNope={onPlayNope}
@@ -875,7 +1102,13 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               commitTargetPlay(targetingState.lockedTargetId);
             }
           }}
-          onCancel={() => setTargetingState(null)}
+          onCancel={() => {
+            if (comboStageRef.current) {
+              cancelComboStage(true);
+            } else {
+              setTargetingState(null);
+            }
+          }}
         />
       )}
 
@@ -965,21 +1198,17 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         />
       )}
 
-      {/* Combo 2x Face-Down Ordered Fan Steal Overlay */}
-      {!anim.delayModal &&
-        showCombo2Steal &&
-        res?.type === 'combo2_steal' && (() => {
-          const targetPlayer = view.players.find((p) => p.id === res.targetId);
-          if (!targetPlayer) return null;
-          return (
-            <Combo2StealOverlay
-              target={targetPlayer}
-              cardCount={res.targetCardCount}
-              turnSecondsLeft={turnSecondsLeft}
-              onConfirmSteal={onConfirmStealCard}
-            />
-          );
-        })()}
+      {/* Synchronized Tabletop Face-Down Fan for Combo 2x (visible to ALL players, NO modal!) */}
+      <TabletopStealFan
+        session={activeStealFanSession}
+        viewerId={view.viewerId}
+        syncedHoverIndex={syncedStealHoverIndex}
+        turnSecondsLeft={turnSecondsLeft}
+        lastEvent={view.lastEvent}
+        reducedMotion={anim.reducedMotion}
+        onHoverChange={onSendStealHover}
+        onConfirmSteal={onConfirmStealCard}
+      />
 
       {/* Combo 3x Post-Nope Card Name Modal */}
       {!anim.delayModal &&

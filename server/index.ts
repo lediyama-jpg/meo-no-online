@@ -100,6 +100,9 @@ export function createGameServer(options?: RoomManagerOptions) {
         io.to(socketId).emit('room:closed', { reason });
         options?.onSocketClosed?.(socketId, reason);
       },
+    },
+    (socketId, hoverPayload) => {
+      io.to(socketId).emit('room:steal_hover', hoverPayload);
     }
   );
 
@@ -140,6 +143,10 @@ export function createGameServer(options?: RoomManagerOptions) {
         socket.emit('room:error', { message: res.error });
       }
       ack?.(res);
+    });
+
+    socket.on('room:steal_hover', (payload) => {
+      manager.handleStealHover(socket.id, payload?.cardIndex ?? null);
     });
 
     socket.on('disconnect', () => {

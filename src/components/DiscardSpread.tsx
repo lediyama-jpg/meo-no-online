@@ -84,17 +84,30 @@ export function getTrailingComboCount(cards: readonly CardInstance[]): number {
 
 interface DiscardSpreadProps {
   recentCards: CardInstance[];
+  stagedComboCards?: CardInstance[];
 }
 
 /**
  * Renders the center discard pile as a natural messy tabletop stack:
  * every card is positioned absolutely around the exact same center with
  * deterministic seeded offsets/rotations (offsetX -20..+20px, offsetY -15..+15px,
- * rotate -25..+25deg), while trailing Cat Combos (x2/x3) fan slightly side-by-side
- * so all combo cards remain clearly readable on top.
+ * rotate -25..+25deg), while trailing Cat Combos (x2/x3) — including staged
+ * pre-target combo cards — fan slightly side-by-side on top.
  */
-export const DiscardSpread: React.FC<DiscardSpreadProps> = ({ recentCards }) => {
-  const displayed = recentCards.slice(-MAX_DISPLAYED_DISCARD);
+export const DiscardSpread: React.FC<DiscardSpreadProps> = ({
+  recentCards,
+  stagedComboCards = [],
+}) => {
+  const combined =
+    stagedComboCards.length > 0
+      ? [
+          ...recentCards.filter(
+            (c) => !stagedComboCards.some((s) => s.id === c.id)
+          ),
+          ...stagedComboCards,
+        ]
+      : recentCards;
+  const displayed = combined.slice(-MAX_DISPLAYED_DISCARD);
   const count = displayed.length;
 
   if (count === 0) {

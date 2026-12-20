@@ -3,6 +3,7 @@ import {
   getDiscardCardTransform,
   getTrailingComboCount,
 } from '../../components/DiscardSpread';
+import { computeTabletopFanLayout } from '../../components/TabletopStealFan';
 import { computeDealingSchedule } from '../anchorRegistry';
 
 describe('computeDealingSchedule', () => {
@@ -81,4 +82,51 @@ describe('getDiscardCardTransform', () => {
     expect(left3.offsetX).toBeLessThan(mid3.offsetX);
     expect(mid3.offsetX).toBeLessThan(right3.offsetX);
   });
+});
+
+describe('computeTabletopFanLayout', () => {
+  const viewports = [
+    { name: 'Desktop 1280x720', w: 1280, h: 720 },
+    { name: 'Mobile 390x844', w: 390, h: 844 },
+  ];
+  const seats = [
+    { name: 'left edge', x: 36, y: 340 },
+    { name: 'right edge', x: 1244, y: 340 },
+    { name: 'top center', x: 640, y: 62 },
+    { name: 'top left', x: 120, y: 120 },
+    { name: 'top right', x: 1180, y: 120 },
+  ];
+
+  it.each(viewports)(
+    'keeps 1, 5, 10, and 12 fanned face-down cards inside $name viewport bounds',
+    (vp) => {
+      for (const seat of seats) {
+        const clampedSeat = {
+          x: Math.min(seat.x, vp.w - 20),
+          y: Math.min(seat.y, vp.h - 140),
+        };
+        for (const count of [1, 5, 10, 12]) {
+          for (const isSelfVictim of [false, true]) {
+            const layout = computeTabletopFanLayout(
+              count,
+              clampedSeat,
+              vp,
+              isSelfVictim
+            );
+            expect(layout.cards).toHaveLength(count);
+            for (const c of layout.cards) {
+              const absLeft = layout.cx + c.x - layout.cardW / 2;
+              const absRight = layout.cx + c.x + layout.cardW / 2;
+              const absTop = layout.cy + c.y - layout.cardH / 2;
+              const absBottom = layout.cy + c.y + layout.cardH / 2;
+              expect(absLeft).toBeGreaterThanOrEqual(4);
+              expect(absRight).toBeLessThanOrEqual(vp.w - 4);
+              expect(absTop).toBeGreaterThanOrEqual(24);
+              expect(absBottom).toBeLessThanOrEqual(vp.h - 120);
+            }
+          }
+        }
+      }
+    }
+  );
 });

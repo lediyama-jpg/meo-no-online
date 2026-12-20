@@ -56,6 +56,12 @@ export interface SimpleAck {
   error?: string;
 }
 
+export interface StealHoverPayload {
+  actorId: string;
+  targetId: string;
+  cardIndex: number | null;
+}
+
 export interface ClientToServerEvents {
   'room:create': (
     payload: { name: string; avatar: string },
@@ -74,10 +80,12 @@ export interface ClientToServerEvents {
     payload: ClientActionPayload,
     ack?: (res: SimpleAck) => void
   ) => void;
+  'room:steal_hover': (payload: { cardIndex: number | null }) => void;
 }
 
 export interface ServerToClientEvents {
   'room:state': (payload: RoomStatePayload) => void;
   'room:error': (payload: { message: string }) => void;
   'room:closed': (payload: { reason: string }) => void;
+  'room:steal_hover': (payload: StealHoverPayload | null) => void;
 }

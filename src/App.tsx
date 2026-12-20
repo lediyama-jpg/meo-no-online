@@ -19,6 +19,7 @@ export function App() {
     isMuted,
     toggleMute,
     activeEmotes,
+    stealHover,
     actions,
   } = useGameController();
   const [rulesOpen, setRulesOpen] = useState(false);
@@ -59,9 +60,14 @@ export function App() {
           turnSecondsLeft={turnSecondsLeft}
           isMuted={isMuted}
           activeEmotes={activeEmotes}
+          stealHover={stealHover}
           onToggleMute={toggleMute}
           onOpenRules={() => setRulesOpen(true)}
           onPlayCards={actions.playCards}
+          onMarkCardsPreStaged={actions.markCardsPreStaged}
+          onFlyComboToDiscard={actions.flyComboToDiscard}
+          onFlyComboBackToHand={actions.flyComboBackToHand}
+          onSendStealHover={actions.sendStealHover}
           onDrawCard={actions.drawCard}
           onPlayNope={actions.playNope}
           onPassNope={actions.passNope}

@@ -6,6 +6,7 @@ import type {
   RoomStatePayload,
   ServerToClientEvents,
   SimpleAck,
+  StealHoverPayload,
 } from '../../server/protocol';
 
 export type ConnectionStatus = 'connecting' | 'connected' | 'disconnected';
@@ -85,6 +86,20 @@ class GameSocketClient {
         resolve(res ?? { ok: true });
       });
     });
+  }
+
+  emitStealHover(cardIndex: number | null): void {
+    const s = this.connect();
+    if (!s.connected) return;
+    s.emit('room:steal_hover', { cardIndex });
+  }
+
+  onStealHover(cb: (payload: StealHoverPayload | null) => void): () => void {
+    const s = this.connect();
+    s.on('room:steal_hover', cb);
+    return () => {
+      s.off('room:steal_hover', cb);
+    };
   }
 
   onState(cb: (payload: RoomStatePayload) => void): () => void {

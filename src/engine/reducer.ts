@@ -1682,6 +1682,7 @@ export function applyAction(
         type: 'stolen',
         actorId: actor.id,
         targetId: target.id,
+        stolenIndex: idx,
       });
 
       return {

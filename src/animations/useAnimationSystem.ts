@@ -132,6 +132,7 @@ export function useAnimationSystem(
 
   const prevViewRef = useRef<PlayerView>(view);
   const preCapturedRectsRef = useRef<Record<string, RectSnapshot>>({});
+  const preStagedCardIdsRef = useRef<Set<string>>(new Set());
   const timersRef = useRef<number[]>([]);
   const animSeqRef = useRef(0);
   const onDealingCompleteRef = useRef(onDealingComplete);
@@ -174,6 +175,23 @@ export function useAnimationSystem(
     },
     []
   );
+
+  const markCardsPreStaged = useCallback((cardIds: string[]) => {
+    const next = new Set(preStagedCardIdsRef.current);
+    cardIds.forEach((id) => next.add(id));
+    preStagedCardIdsRef.current = next;
+    scheduleTimer(() => {
+      const cleanup = new Set(preStagedCardIdsRef.current);
+      cardIds.forEach((id) => cleanup.delete(id));
+      preStagedCardIdsRef.current = cleanup;
+    }, 5000);
+  }, [scheduleTimer]);
+
+  const unmarkCardsPreStaged = useCallback((cardIds: string[]) => {
+    const next = new Set(preStagedCardIdsRef.current);
+    cardIds.forEach((id) => next.delete(id));
+    preStagedCardIdsRef.current = next;
+  }, []);
 
   const addFlyingCard = useCallback(
     (item: FlyingCardItem, lockCardId?: string) => {
@@ -222,6 +240,142 @@ export function useAnimationSystem(
       }, delayMs);
     },
     [scheduleTimer]
+  );
+
+  const flyComboToDiscard = useCallback(
+    (
+      cards: CardInstance[],
+      landings: Array<{ rect: RectSnapshot; rotateDeg: number }>,
+      onComplete: () => void
+    ) => {
+      if (cards.length === 0) {
+        onComplete();
+        return;
+      }
+      const fromRects = cards.map(
+        (c) =>
+          getVisibleAnchorRect(`hand-card:${c.id}`) ??
+          getVisibleAnchorRect('player-hand') ??
+          getViewportCenterRect(96, 138)
+      );
+      const centerLanding =
+        landings[Math.floor(landings.length / 2)]?.rect ??
+        getVisibleAnchorRect('discard-pile') ??
+        getViewportCenterRect(104, 150);
+
+      const convergePoint = {
+        x: (fromRects[0].cx + centerLanding.cx) / 2,
+        y: (fromRects[0].cy + centerLanding.cy) / 2 - 22,
+      };
+      const flightMs = reducedMotion ? 120 : 370;
+      const staggerMs = reducedMotion ? 0 : 50;
+
+      cards.forEach((card, idx) => {
+        const dest = landings[idx] ?? { rect: centerLanding, rotateDeg: 0 };
+        addFlyingCard(
+          {
+            id: nextId('stage_combo'),
+            cardId: card.id,
+            cardType: card.type,
+            faceDown: false,
+            from: fromRects[idx],
+            to: dest.rect,
+            arcLiftPx: 34,
+            endRotateDeg: dest.rotateDeg,
+            durationMs: flightMs,
+            delayMs: idx * staggerMs,
+            convergePoint,
+            scaleStart: 1,
+            scaleEnd:
+              dest.rect.width > 0 && fromRects[idx].width > 0
+                ? dest.rect.width / fromRects[idx].width
+                : 1,
+          },
+          card.id
+        );
+      });
+
+      const totalMs = flightMs + (cards.length - 1) * staggerMs;
+      scheduleTimer(() => {
+        addImpact(
+          centerLanding.cx,
+          centerLanding.cy,
+          '#FFB732',
+          0
+        );
+        addStamp(
+          {
+            id: nextId('stage_combo_stamp'),
+            kind: 'combo_callout',
+            label: `COMBO ${cards.length}x!`,
+            sublabel: CARD_CATALOG[cards[0].type].shortNameVi.toUpperCase(),
+            durationMs: reducedMotion ? 220 : 620,
+          },
+          40
+        );
+        onComplete();
+      }, totalMs);
+    },
+    [reducedMotion, addFlyingCard, scheduleTimer, addImpact, addStamp]
+  );
+
+  const flyComboBackToHand = useCallback(
+    (
+      cards: CardInstance[],
+      fromRects: RectSnapshot[],
+      onComplete: () => void
+    ) => {
+      if (cards.length === 0) {
+        onComplete();
+        return;
+      }
+      unmarkCardsPreStaged(cards.map((c) => c.id));
+      const fallbackDiscard =
+        getVisibleAnchorRect('discard-pile') ?? getViewportCenterRect(104, 150);
+      const flightMs = reducedMotion ? 110 : 280;
+
+      cards.forEach((card, idx) => {
+        const from = fromRects[idx] ?? fallbackDiscard;
+        const slotEl =
+          typeof document !== 'undefined'
+            ? document.querySelector(`[data-hand-slot="${card.id}"]`)
+            : null;
+        const slotRectRaw = slotEl?.getBoundingClientRect();
+        const to: RectSnapshot =
+          slotRectRaw && slotRectRaw.width > 0 && slotRectRaw.height > 0
+            ? {
+                left: slotRectRaw.left,
+                top: slotRectRaw.top,
+                width: slotRectRaw.width,
+                height: slotRectRaw.height,
+                cx: slotRectRaw.left + slotRectRaw.width / 2,
+                cy: slotRectRaw.top + slotRectRaw.height / 2,
+              }
+            : getVisibleAnchorRect('player-hand') ??
+              getViewportCenterRect(96, 138);
+
+        addFlyingCard(
+          {
+            id: nextId('return_combo'),
+            cardId: card.id,
+            cardType: card.type,
+            faceDown: false,
+            from,
+            to,
+            arcLiftPx: 24,
+            endRotateDeg: 0,
+            durationMs: flightMs,
+            delayMs: idx * 25,
+            scaleStart: 1,
+            scaleEnd: 1,
+          },
+          card.id
+        );
+      });
+
+      scheduleTimer(onComplete, flightMs + (cards.length - 1) * 25);
+    },
+    [reducedMotion, addFlyingCard, scheduleTimer, unmarkCardsPreStaged]
   );
 
   const addStreak = useCallback(
@@ -618,47 +772,57 @@ export function useAnimationSystem(
         const isComboCats =
           addedCards.length >= 2 && isCatCard(addedCards[0].type);
 
-        const firstOrigin = getPlayerOriginRect(
-          actualActor,
-          humanId,
-          addedCards[0].id,
-          preCapturedRectsRef.current
+        const allAlreadyStaged = addedCards.every((c) =>
+          preStagedCardIdsRef.current.has(c.id)
         );
-        const convergePoint = isComboCats
-          ? {
-              x: (firstOrigin.cx + discardRect.cx) / 2,
-              y: (firstOrigin.cy + discardRect.cy) / 2 - 24,
-            }
-          : undefined;
-
-        addedCards.forEach((card, idx) => {
-          const fromRect = getPlayerOriginRect(
+        if (allAlreadyStaged) {
+          addedCards.forEach((c) => {
+            preStagedCardIdsRef.current.delete(c.id);
+            delete preCapturedRectsRef.current[c.id];
+          });
+        } else {
+          const firstOrigin = getPlayerOriginRect(
             actualActor,
             humanId,
-            card.id,
+            addedCards[0].id,
             preCapturedRectsRef.current
           );
-          delete preCapturedRectsRef.current[card.id];
+          const convergePoint = isComboCats
+            ? {
+                x: (firstOrigin.cx + discardRect.cx) / 2,
+                y: (firstOrigin.cy + discardRect.cy) / 2 - 24,
+              }
+            : undefined;
 
-          addFlyingCard(
-            {
-              id: nextId('play'),
-              cardId: card.id,
-              cardType: card.type,
-              faceDown: false,
-              from: fromRect,
-              to: discardRect,
-              arcLiftPx: isNopePlay ? 18 : 34,
-              endRotateDeg: newAngle + (idx - (addedCards.length - 1) / 2) * 3,
-              durationMs: reducedMotion ? 120 : isNopePlay ? 250 : 350,
-              delayMs: isComboCats ? idx * 45 : 0,
-              convergePoint,
-              scaleStart: actualActor === humanId ? 1 : 0.65,
-              scaleEnd: 1,
-            },
-            card.id
-          );
-        });
+          addedCards.forEach((card, idx) => {
+            const fromRect = getPlayerOriginRect(
+              actualActor,
+              humanId,
+              card.id,
+              preCapturedRectsRef.current
+            );
+            delete preCapturedRectsRef.current[card.id];
+
+            addFlyingCard(
+              {
+                id: nextId('play'),
+                cardId: card.id,
+                cardType: card.type,
+                faceDown: false,
+                from: fromRect,
+                to: discardRect,
+                arcLiftPx: isNopePlay ? 18 : 34,
+                endRotateDeg: newAngle + (idx - (addedCards.length - 1) / 2) * 3,
+                durationMs: reducedMotion ? 120 : isNopePlay ? 250 : 350,
+                delayMs: isComboCats ? idx * 45 : 0,
+                convergePoint,
+                scaleStart: actualActor === humanId ? 1 : 0.65,
+                scaleEnd: 1,
+              },
+              card.id
+            );
+          });
+        }
 
         const primaryCard = addedCards[0];
         const accentColor =
@@ -689,7 +853,7 @@ export function useAnimationSystem(
             },
             reducedMotion ? 0 : 120
           );
-        } else if (isComboCats) {
+        } else if (isComboCats && !allAlreadyStaged) {
           addStamp(
             {
               id: nextId('combo'),
@@ -1000,10 +1164,21 @@ export function useAnimationSystem(
         }
 
         const canSeeFace = humanId === victim.id || humanId === thief.id;
-        const stealOriginOverride =
-          thief.id === humanId
-            ? preCapturedRectsRef.current['__steal_origin__']
+        const stolenIdx =
+          view.lastEvent?.type === 'stolen' &&
+          view.lastEvent.seq !== prev.lastEvent?.seq &&
+          typeof view.lastEvent.stolenIndex === 'number'
+            ? view.lastEvent.stolenIndex
             : undefined;
+        const syncedSlotRect =
+          stolenIdx !== undefined
+            ? getVisibleAnchorRect(`steal-slot:${stolenIdx}`)
+            : null;
+        const stealOriginOverride =
+          syncedSlotRect ??
+          (thief.id === humanId
+            ? preCapturedRectsRef.current['__steal_origin__']
+            : undefined);
         delete preCapturedRectsRef.current['__steal_origin__'];
 
         const fromRect =
@@ -1174,5 +1349,9 @@ export function useAnimationSystem(
     capturePreActionRects,
     capturePreActionAnchor,
     triggerTimerWarning,
+    markCardsPreStaged,
+    unmarkCardsPreStaged,
+    flyComboToDiscard,
+    flyComboBackToHand,
   };
 }

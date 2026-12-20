@@ -151,6 +151,7 @@ export interface GameEvent {
   actorId: string;
   targetId?: string;
   detail?: string;
+  stolenIndex?: number;
   seq: number;
 }
 
